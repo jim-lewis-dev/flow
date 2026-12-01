@@ -65,7 +65,7 @@ const resetStartup = () => {
   run(source);
   await tick();
   assert.deepEqual(calls.map(c => c.action), ['init', 'view']);
-  assert.equal(node('files-heading').textContent, 'Open Flow');
+  assert.equal(node('files-heading').textContent, 'Open flow');
   assert(document.body.classList.contains('file-picker'));
   assert(node('files').classList.contains('active'));
   const rows = [...document.querySelectorAll('.dataset-item')];

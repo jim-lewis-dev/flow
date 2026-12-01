@@ -165,7 +165,7 @@ class NearbyPairing:
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
             if not db.execute("SELECT 1 FROM meta WHERE key='nearby_listener' AND value='1'").fetchone():
-                raise ValueError('Close other Flow windows on this computer, reopen Flow, then try again.')
+                raise ValueError('Close other flow windows on this computer, reopen flow, then try again.')
             if not _active(db):
                 _set(db, 'pending', None)
                 _set(db, 'candidates', {})
@@ -347,7 +347,7 @@ class NearbyPairing:
         if op=='nearby_hello':
             with self._db() as db:
                 if not _active(db):
-                    raise wire.Refused('Open Nearby devices in Flow on the other device first.')
+                    raise wire.Refused('Open Nearby devices in flow on the other device first.')
                 return {'name': db.execute("SELECT value FROM meta WHERE key='name'").fetchone()[0]}
         sid=_hex(hdr['sid'])
         if op=='nearby_begin':

@@ -1,4 +1,4 @@
-Flow includes the following open-source components. SQLite is in the public domain.
+flow includes the following open-source components. SQLite is in the public domain.
 
 CHAQUOPY
 https://github.com/chaquo/chaquopy

@@ -333,10 +333,10 @@ class MobileStore:
                 raise ValueError('The selected file could not be read.')
             with incoming.open('rb') as file:
                 if file.read(16) != b'SQLite format 3\x00':
-                    raise ValueError('Choose a Flow SQLite database.')
+                    raise ValueError('Choose a flow SQLite database.')
             with closing(sqlite3.connect(f'{incoming.as_uri()}?mode=ro', uri=True)) as check:
                 if check.execute('PRAGMA application_id').fetchone()[0] != APPLICATION_ID:
-                    raise ValueError('Choose a Flow SQLite database.')
+                    raise ValueError('Choose a flow SQLite database.')
                 version = check.execute('PRAGMA user_version').fetchone()[0]
                 if version != SCHEMA_VERSION:
                     raise ValueError(f'Unsupported database version {version}; expected {SCHEMA_VERSION}.')

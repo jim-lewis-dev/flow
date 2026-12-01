@@ -1,4 +1,4 @@
-"""Use Flow's repository to move two independent resources.
+"""Use flow's repository to move two independent resources.
 
 Run from the repository root: python3 -m examples.two_units
 This example stores its database in a temporary directory.

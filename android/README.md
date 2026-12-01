@@ -1,8 +1,8 @@
 # flow for Android
 
-A phone interface for Flow's multi-resource ledger. Quantities move between
+A phone interface for flow's multi-resource ledger. Quantities move between
 accounts, in any unit. The Android app uses the **same Python data engine and
-SQLite format** as desktop Flow.
+SQLite format** as desktop flow.
 
 This is an Android preview, with a touch interface for flows, account balances,
 graphs, an animated account map, and database files. It runs offline. Optional
@@ -14,7 +14,7 @@ Start with the camp example to explore the controls without using your own recor
 ## Install on Android
 
 Download the signed APK from the newest [Android preview release](https://github.com/jim-lewis-dev/flow/releases).
-Each release identifies its Android build and included Flow engine version.
+Each release identifies its Android build and included flow engine version.
 This build is for ARM64 phones running Android 8 or newer; it has been tested
 on the Samsung Galaxy S24 family.
 
@@ -24,7 +24,7 @@ Open the downloaded APK in your file manager (**My Files** on Samsung) and tap
 usual security settings afterward. No rooting or developer mode is required
 for the ordinary APK installation path.
 
-To update, close Flow and install the new signed APK over the existing app.
+To update, close flow and install the new signed APK over the existing app.
 Do not uninstall first. Updates keep your files and device pairings.
 
 The app appears as **flow**. Open **Files -> Try the camp example** to explore
@@ -38,21 +38,21 @@ Camp on a Samsung Galaxy S24 Plus:
 
 ## Your file, on your phone
 
-A fresh launch shows **Open Flow**, with your Local and Shared files ready to
+A fresh launch shows **Open flow**, with your Local and Shared files ready to
 choose. Existing shared copies work offline. **New file** creates a database;
 **Open file** browses other locations. Returning from another app keeps the
 current file open. **Files** lets you switch files during a session.
 Names appear without their database extension; the underlying files keep it.
 
 - **Create:** enter a name such as `calories` to create `calories.sqlite3` in
-  Flow's private phone folder. It stays on your phone unless you transfer it.
+  flow's private phone folder. It stays on your phone unless you transfer it.
   An existing name is rejected, never silently numbered or overwritten.
-- **Open file:** choose a Flow file anywhere Android's picker provides writable
+- **Open file:** choose a flow file anywhere Android's picker provides writable
   access. Valid edits save back to that selected file. Opening it again uses
   the same file; it does not create "flow 2."
 - **Your files:** switch between phone files and previously opened files. The
   location distinguishes files with identical names.
-- **Delete:** remove a file from Flow's private phone folder. Stop sharing it
+- **Delete:** remove a file from flow's private phone folder. Stop sharing it
   first if it is shared. This deletes the local copy and any changes only it
   holds; other devices are unchanged. Deleting the open file leaves no file
   open; choose or create one in Files.
@@ -60,7 +60,7 @@ Names appear without their database extension; the underlying files keep it.
   The previous file remains unchanged. Use this to put a phone-only file in
   Downloads or Documents for transfer.
 
-For manual transfer of a standalone file, close Flow on the device you are
+For manual transfer of a standalone file, close flow on the device you are
 leaving, copy the current `.sqlite3` file, and open it on the other device.
 Work on one device at a time; copying files does not merge independent edits.
 Use device sharing below to exchange edits automatically. A folder such as
@@ -68,14 +68,14 @@ Use device sharing below to exchange edits automatically. A folder such as
 remembers the last selected location.
 
 Android's document picker supplies a document URI rather than a normal SQLite
-path. Flow therefore keeps one private working file per chosen document and
+path. flow therefore keeps one private working file per chosen document and
 writes a consistent SQLite snapshot back after each saved change. This is an
 internal working file, not another dataset in the file list. If saving fails,
 a persistent message appears and the phone edits remain recoverable. Retry
-after restoring access, or use Save As. If the original changed outside Flow,
+after restoring access, or use Save As. If the original changed outside flow,
 it is not silently overwritten.
 
-Files kept only in Flow's private folder need Save As before uninstalling or
+Files kept only in flow's private folder need Save As before uninstalling or
 clearing app data.
 Installing an update over the existing app preserves them.
 
@@ -92,7 +92,7 @@ units, and map positions travel together.
    Keep both pairing screens open until paired. **Forget** removes a saved
    connection in one tap and keeps all local files.
 2. Open the local file you want to share. In **Files**, choose **Share this file**.
-   For a file opened through Android's document picker, Flow shares a separate
+   For a file opened through Android's document picker, flow shares a separate
    phone copy of the same name and leaves the selected document where it was.
 3. On the other device, use **Shared files -> Find shared files**, choose the
    shared file, and join. A standalone file with the same name stays in place.
@@ -106,7 +106,7 @@ of the same name stays independent. Use distinct shared names for unrelated
 datasets, especially when joining from a desktop, where each joined filename
 must be unused.
 
-Shared files exchange edits while Flow is open on reachable, paired devices.
+Shared files exchange edits while flow is open on reachable, paired devices.
 Two paired phones can exchange edits without a desktop. Keeping multiple files
 shared works even when a different file is open. Edits made offline remain
 in each phone file. Reopen both apps after reconnecting. Edits merge by field,
@@ -124,7 +124,7 @@ phone file. Device pairing credentials are separate from the peer database.
 **Stop sharing this file** removes it from this phone's shared catalog; it
 keeps local edits and copies already joined elsewhere. **Forget** under
 **Pair device** revokes that device's access from this installation. The
-phone exchanges edits while Flow is in the foreground. Local-network policies
+phone exchanges edits while flow is in the foreground. Local-network policies
 must allow direct connections between the devices. If a device is not listed,
 **Device not listed? -> Find by address** uses its Wi-Fi or Ethernet address
 with the same pairing confirmation. See the desktop [sharing guide](https://github.com/jim-lewis-dev/flow/blob/master/docs/peer-sync.md)

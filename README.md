@@ -1,12 +1,12 @@
-# Flow
+# flow
 
-Flow records **quantified transfers between accounts**. A flow may move money, material, energy, inventory, or any other resource you can express as a number and a unit. Each account holds a separate balance for each unit.
+flow records **quantified transfers between accounts**. A flow may move money, material, energy, inventory, or any other resource you can express as a number and a unit. Each account holds a separate balance for each unit.
 
 Inspect individual transfers in the ledger, compare balances over time, or follow resources through an animated map of accounts. Include planned flows to explore future and projected balances.
 
 Each device keeps its own file and works offline. Paired devices exchange changes directly, with the latest edit winning for each field. No central server is required.
 
-![Flow ledger: editable transfers with filters for accounts, units, status, categories, and tags](docs/ledger.png)
+![flow ledger: editable transfers with filters for accounts, units, status, categories, and tags](docs/ledger.png)
 
 ## Try it
 
@@ -24,17 +24,17 @@ The demo uses a separate database. Run `./flow` to choose or create your own fil
 
 The installer checks dependencies and links `~/.local/bin/flow` to this project. Keep the project folder in place. If that directory is not on your PATH, follow the command the installer prints; `./flow` always works from the project directory.
 
-To update, close Flow and run this from the project directory:
+To update, close flow and run this from the project directory:
 
 ```bash
 git pull --ff-only
 ```
 
-Reopen Flow afterward. Your data files and device pairings stay in place.
+Reopen flow afterward. Your data files and device pairings stay in place.
 
 ### Android preview
 
-The [Android preview](https://github.com/jim-lewis-dev/flow/releases) provides flows, balances, graphs, and the account map on a phone. It uses the same data engine and pairs directly with desktop Flow or another phone. See [phone screenshots and installation instructions](android/README.md).
+The [Android preview](https://github.com/jim-lewis-dev/flow/releases) provides flows, balances, graphs, and the account map on a phone. It uses the same data engine and pairs directly with desktop flow or another phone. See [phone screenshots and installation instructions](android/README.md).
 
 ## The model
 
@@ -60,7 +60,7 @@ A flow records **date/time, from, to, amount, and units**, with a name, status, 
 }
 ```
 
-Flow assigns an ID when this record is created. Amounts are decimal strings to preserve precision.
+flow assigns an ID when this record is created. Amounts are decimal strings to preserve precision.
 
 </details>
 
@@ -155,9 +155,9 @@ Without an argument, `flow` opens a file chooser. Local and Shared labels distin
 
 The app displays database names without their file extension. Existing files keep their names and locations on disk.
 
-Close Flow before copying a standalone database to another computer. The file carries records, starting balances, audit history, and map positions.
+Close flow before copying a standalone database to another computer. The file carries records, starting balances, audit history, and map positions.
 
-Under **Sync**, pair devices, share a file, and join it on the others. Each device saves locally and exchanges changes while Flow is open. Any paired device holding the file can pass along edits, so no particular computer needs to stay on. Edits merge by field, with the latest actual edit winning. See [share a file](docs/peer-sync.md) for pairing, offline work, and merging.
+Under **Sync**, pair devices, share a file, and join it on the others. Each device saves locally and exchanges changes while flow is open. Any paired device holding the file can pass along edits, so no particular computer needs to stay on. Edits merge by field, with the latest actual edit winning. See [share a file](docs/peer-sync.md) for pairing, offline work, and merging.
 
 Sharing a standalone file registers that file in place. Joining someone else's file creates a separate local copy. A standalone `Money` and a joined `Money` can coexist; matching names do not connect them. Sharing follows the file's dataset identity, not the command used to open it.
 
@@ -173,7 +173,7 @@ The **Data** tab offers CSV/JSON import and export, plus full database backup an
 
 ## Development
 
-Flow uses Python, Tkinter, Matplotlib, and SQLite. Quantities use decimal storage and exact arithmetic; drawing coordinates use floating point. Dates use local wall-clock time. See the [schema](flowledger/schema.sql) and [Python examples](examples/README.md).
+flow uses Python, Tkinter, Matplotlib, and SQLite. Quantities use decimal storage and exact arithmetic; drawing coordinates use floating point. Dates use local wall-clock time. See the [schema](flowledger/schema.sql) and [Python examples](examples/README.md).
 
 The [Android preview](android/README.md) uses the same Python engine with a touch interface and the same device-pairing method. Its Gradle project is in `android/`; the phone adapter is in `mobile/`.
 

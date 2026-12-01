@@ -1,4 +1,4 @@
-"""Choose a Flow file, or open the file supplied on the command line."""
+"""Choose a flow file, or open the file supplied on the command line."""
 
 import argparse
 import os
@@ -48,7 +48,7 @@ def main() -> int:
 
     previous_handler = signal.signal(signal.SIGINT, interrupt)
     try:
-        parser = argparse.ArgumentParser(prog="flow", description="Flow - local resource tracking")
+        parser = argparse.ArgumentParser(prog="flow", description="flow - local resource tracking")
         parser.add_argument("name", nargs="?", help="Dataset name or path (.sqlite3 is added when omitted)")
         parser.add_argument("--db", type=Path, help="SQLite database path")
         parser.add_argument("--demo", action="store_true", help="Open the separate illustrative demo")

@@ -213,12 +213,12 @@ final class DocumentFiles {
         JSONObject record = document(current);
         if (!record.optBoolean("dirty")) return;
         Uri uri = Uri.parse(record.getString("uri"));
-        // Manual transfer may replace the external file while Flow is open.
+        // Manual transfer may replace the external file while flow is open.
         // Refuse to overwrite that file with an older working copy.
         String externalHash = digest(context.getContentResolver().openInputStream(uri));
         if (!record.getString("sha256").equals(externalHash) &&
             !record.optString("pending_sha256").equals(externalHash))
-            throw new IOException("The selected file changed outside Flow. Use Save As to keep these phone edits separately before opening the other file.");
+            throw new IOException("The selected file changed outside flow. Use Save As to keep these phone edits separately before opening the other file.");
         JSONObject snapshot = checked("prepare_export", new JSONObject()).getJSONObject("result");
         File file = new File(snapshot.getString("path"));
         try {

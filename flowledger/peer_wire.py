@@ -32,20 +32,22 @@ class Refused(ValueError):
     """A public protocol error with no private paths, input values or credentials."""
 
 
-def error_message(error, device=None):
+def error_message(error, device=None, *, filename=None):
     """Explain transport failures without masking file, identity or protocol errors."""
     label = device or 'Device'
     code = error.errno if isinstance(error, OSError) else None
     if isinstance(error, ConnectionRefusedError) or code == errno.ECONNREFUSED:
-        return f'{label} is offline. Open Flow on {device or "that device"} to share.'
+        return f'Open flow on {device or "that device"} to share.'
+    if filename is not None:
+        return f'{label} / {filename}: {error_message(error)}'
     if isinstance(error, TimeoutError) or code == errno.ETIMEDOUT:
-        return f'{label}: no response. Check Flow, Wi-Fi, VPN and firewall.'
+        return f'{label}: no response. Check flow, Wi-Fi, VPN and firewall.'
     if isinstance(error, socket.gaierror):
         return f'{label}: address not found. Check the address and network.'
     if code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN):
         return f'{label}: unreachable. Check Wi-Fi, VPN and firewall.'
     if code in (errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE):
-        return f'{label}: connection interrupted. Retry with Flow open.'
+        return f'{label}: connection interrupted. Retry with flow open.'
     message = str(error)
     return f'{device}: {message}' if device else message
 
@@ -116,7 +118,7 @@ def call(endpoint, expected, header, body=None, *, key_proof=None):
     def check_protocol(value):
         if (not isinstance(value, dict) or type(value.get('protocol')) is not int
                 or value['protocol'] != protocol):
-            raise Refused('Update Flow on both devices to synchronize this file.')
+            raise Refused('Update flow on both devices to synchronize this file.')
     def result(value):
         if protocol is not None:
             check_protocol(value)

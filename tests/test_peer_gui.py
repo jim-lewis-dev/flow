@@ -13,6 +13,25 @@ from tempfile import TemporaryDirectory
 from flowledger.core import Repository
 
 
+class PeerWorkerMessagesTests(unittest.TestCase):
+    def test_join_connection_error_uses_the_selected_device_name(self):
+        from unittest.mock import Mock
+        from flowledger.peer_ui import _Worker
+        node = Mock()
+        node.peers.return_value = [{'peer_id': 'a', 'name': 'Desktop'}]
+        node.join.side_effect = ConnectionRefusedError()
+        node.status.return_value = {}
+        worker = _Worker()
+        with TemporaryDirectory() as directory, patch('flowledger.peer_ui.PeerNode', return_value=node):
+            try:
+                worker.submit('join', ('dataset', 'a', str(Path(directory) / 'Water.sqlite3')))
+                result = worker.results.get(timeout=3)
+                self.assertEqual(result[3], 'Open flow on Desktop to share.')
+            finally:
+                worker.close()
+                worker.thread.join(3)
+
+
 @unittest.skipUnless(os.environ.get("DISPLAY"), "Tk needs a display")
 class PeerDesktopTests(IsolatedGuiTestCase):
     def setUp(self):
@@ -77,12 +96,12 @@ class PeerDesktopTests(IsolatedGuiTestCase):
         detail = next(widget for widget in self.peer.files.winfo_children()
                       if widget.winfo_class() == 'TLabel'
                       and str(widget.cget('textvariable')) == str(self.peer.peer_detail))
-        first = 'Desktop is offline. Open Flow on Desktop to share.'
+        first = 'Open flow on Desktop to share.'
         self.peer.state['error'] = first
         self.peer.render()
         self.app.update_idletasks()
         single_height = detail.winfo_reqheight()
-        self.peer.state['error'] += '\nLaptop is offline. Open Flow on Laptop to share.'
+        self.peer.state['error'] += '\nOpen flow on Laptop to share.'
         self.peer.render()
         self.app.update_idletasks()
         self.assertEqual(self.peer.peer_detail.get(), self.peer.state['error'])

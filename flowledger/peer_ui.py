@@ -83,6 +83,7 @@ class _Worker:
                     return
                 action, args = item
                 value, error, status = None, "", {}
+                device_name = None
                 try:
                     if node is None:
                         node = PeerNode()
@@ -92,6 +93,7 @@ class _Worker:
                     elif action == "join":
                         node.start()
                         dataset, peer, path = args
+                        device_name = next((p["name"] for p in node.peers() if p["peer_id"] == peer), None)
                         Path(path).parent.mkdir(parents=True, exist_ok=True)
                         node.join(dataset, peer, path)
                         value = path
@@ -108,7 +110,7 @@ class _Worker:
                     elif action != "status":
                         getattr(node, action)(*args)
                 except Exception as exc:
-                    error = peer_wire.error_message(exc)
+                    error = peer_wire.error_message(exc, device_name)
                 try:
                     if node is not None:
                         status = node.status()
@@ -226,7 +228,7 @@ class PeerController:
                     self.notice.set("Device removed.")
                 elif action == "join":
                     self.notice.set("Joined. Opening the local copy." if self.on_open else
-                                    "Joined. Opening the local copy in a new Flow window.")
+                                    "Joined. Opening the local copy in a new flow window.")
                     joined = next((f for f in state.get("files", ()) if f["path"] == value), None)
                     if joined:
                         self._open(value, joined["dataset"])
@@ -484,7 +486,7 @@ class PeerController:
                 self._near_items = rows
             self._near_buttons()
         else:
-            self.near_title.set("Connect to Flow on another device on your Wi-Fi.")
+            self.near_title.set("Connect to flow on another device on your Wi-Fi.")
 
     def _forget(self):
         i = self.device_pick.current()

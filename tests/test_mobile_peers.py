@@ -185,6 +185,32 @@ class MobilePeerTests(unittest.TestCase):
         self.assertEqual(result['device']['error'], '')
         self.assertFalse(result['device']['running'])
 
+    def test_device_errors_are_separate_from_general_sharing_status(self):
+        from unittest.mock import patch
+        peers = self.a.peers
+        errors = {'a': 'Open flow on Desktop to share.',
+                  'b': 'Laptop: ' + 'Invalid file. ' * 50}
+        status = {'files': [], 'peer_errors': errors, 'error': '\n'.join(errors.values())[:500]}
+        with patch.object(peers._node, 'status', return_value=status):
+            self.assertEqual(peers.status()['peer_errors'], errors)
+            self.assertEqual(peers.status()['error'], '')
+            status['error'] = 'Cannot start the local listener.'
+            self.assertEqual(peers.status()['error'], status['error'])
+            peers.error = 'Return to flow to connect devices.'
+            self.assertEqual(peers.status()['error'], peers.error)
+
+    def test_join_connection_error_uses_the_selected_device_name(self):
+        import json
+        from unittest.mock import patch
+        from mobile.peers import network
+        peers = self.a.peers
+        with patch('mobile.peers.service', return_value=peers), \
+                patch.object(peers._node, 'peers', return_value=[{'peer_id': 'a', 'name': 'Desktop'}]), \
+                patch.object(peers, 'call', side_effect=ConnectionRefusedError()):
+            result = json.loads(network(self.a.root, 'peer_join', '{"peer_id":"a"}'))
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['error'], 'Open flow on Desktop to share.')
+
     def test_unusual_shared_label_lives_inside_only_one_ledger(self):
         from flowledger import peer_store
         from mobile.peers import shared_path, file_label, file_key

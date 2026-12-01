@@ -89,7 +89,7 @@ class FlowApp(tk.Tk):
         self._draft_redo = None
         self._flow_input_error = None
         self.demo = demo
-        self.title(f"Flow {__version__}" + (" | Demo" if demo else ""))
+        self.title(f"flow {__version__}" + (" | Demo" if demo else ""))
         # Keep a modest restore size. The window manager chooses one monitor
         # for fullscreen, rather than sizing against a multi-monitor desktop.
         self.geometry(f"{max(1120, min(1280, self.winfo_screenwidth()-80))}x{max(700, min(850, self.winfo_screenheight()-100))}")
@@ -176,7 +176,7 @@ class FlowApp(tk.Tk):
                   foreground=[("disabled", MUTED)])
         style.configure("Small.TButton", padding=(7, 5))
         style.configure("TCheckbutton", background=BG, font=(FONT, 9))
-        style.configure("Card.TCheckbutton", background=CARD)
+        style.configure("Card.TCheckbutton", background=CARD, indicatormargin=(0, 0, 7, 0))
         style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=INK, borderwidth=0, rowheight=max(32, int(float(self.tk.call("tk", "scaling"))*20)), font=(FONT, 9))
         style.configure("Treeview.Heading", background="#edf3ed", foreground=MUTED, relief="flat", padding=(8, 8), font=(FONT, 9, "bold"))
         style.map("Treeview", background=[("selected", "#d4e9df")], foreground=[("selected", INK)])
@@ -190,7 +190,7 @@ class FlowApp(tk.Tk):
         self.rowconfigure(1, weight=1)
         bar = tk.Frame(self, bg=CARD, padx=20, pady=10)
         bar.grid(row=0, column=0, sticky="ew")
-        tk.Label(bar, text="Flow", bg=CARD, fg=TEAL, font=(FONT, 18, "bold")).pack(side="left", padx=(0, 25))
+        tk.Label(bar, text="flow", bg=CARD, fg=TEAL, font=(FONT, 18, "bold")).pack(side="left", padx=(0, 25))
         self.nav_buttons = {}
         for key, title in (("flows", "Flows"), ("accounts", "Accounts"), ("charts", "Graphs"), ("data", "Data"), ("experimental", "Experimental")):
             button = tk.Button(bar, text=title, font=(FONT, 10, "bold"), padx=17, pady=8,
@@ -218,12 +218,12 @@ class FlowApp(tk.Tk):
         for name in ("flows", "accounts", "charts", "data", "experimental"):
             self.views[name] = ttk.Frame(self.view_host)
             self.views[name].grid(row=0, column=0, sticky="nsew")
-        footer = ttk.Frame(self, padding=(20, 7))
+        footer = self.footer = ttk.Frame(self, padding=(20, 7))
         footer.grid(row=2, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
         ttk.Label(footer, textvariable=self.status_message, style="Muted.TLabel", font=(FONT, 8), width=1).grid(row=0, column=0, sticky="ew")
         self.file_context = tk.StringVar(self, "Local")
-        ttk.Label(footer, textvariable=self.file_context, style="Muted.TLabel", font=(FONT, 8)).grid(row=0, column=1, sticky="e")
+        ttk.Label(footer, textvariable=self.file_context, style="Muted.TLabel", font=(FONT, 8)).grid(row=0, column=2, sticky="e")
 
     def _close_popups(self):
         """Dismiss every transient suggestion, including those outside Flows."""
@@ -969,6 +969,10 @@ class FlowApp(tk.Tk):
         self._close_popups()
         self.current_view = name
         self.views[name].tkraise()
+        if name == "flows":
+            self.ledger_actions.grid()
+        else:
+            self.ledger_actions.grid_remove()
         for key, button in self.nav_buttons.items():
             button.configure(bg="#e1eee7" if key == name else CARD, fg=TEAL if key == name else MUTED)
         if name == "charts":
@@ -1196,22 +1200,21 @@ class FlowApp(tk.Tk):
         ledger_card = self._card(page)
         ledger_card.grid(row=2, column=0, sticky="nsew")
         ledger_card.columnconfigure(0, weight=1)
-        ledger_card.rowconfigure(2, weight=1)
+        ledger_card.rowconfigure(1, weight=1)
         top = ttk.Frame(ledger_card, style="Card.TFrame")
         top.grid(row=0, column=0, sticky="ew", pady=(0, 12))
-        ttk.Label(top, text="Flow Ledger", style="Section.TLabel").pack(side="left")
+        top.columnconfigure(1, weight=1)
+        ledger_title = ttk.Label(top, text="Flow Ledger", style="Section.TLabel")
+        ledger_title.grid(row=0, column=0, sticky="w", padx=(0, 16))
         self.search_var = tk.StringVar(self)
         self.search_var.trace_add("write", self._search_changed)
         self.filter_start = tk.StringVar(self)
         self.filter_end = tk.StringVar(self)
         self.ledger_filters = {}
-        filters = ttk.Frame(ledger_card, style="Card.TFrame")
-        filters.grid(row=1, column=0, sticky="ew", pady=(0, 12))
-        filters.columnconfigure(0, weight=1)
-        primary = ttk.Frame(filters, style="Card.TFrame")
-        primary.grid(row=0, column=0, sticky="ew")
+        primary = ttk.Frame(top, style="Card.TFrame")
+        primary.grid(row=0, column=1, sticky="ew")
         ttk.Label(primary, text="Search", style="CardMuted.TLabel").grid(row=0, column=0, padx=(0, 8))
-        self.search_entry = ttk.Entry(primary, textvariable=self.search_var, width=16)
+        self.search_entry = ttk.Entry(primary, textvariable=self.search_var, width=12)
         self.search_entry.grid(row=0, column=1, sticky="ew")
         for col, key, label, values in ((2, "From", "From", ()),
                                         (3, "To", "To", ()),
@@ -1219,25 +1222,37 @@ class FlowApp(tk.Tk):
                                         (5, "Category", "Categories", ()),
                                         (6, "Tag", "Tags", ()),
                                         (7, "Units", "Units", ())):
-            primary.columnconfigure(col, weight=1, uniform="ledger_filters")
+            # Let wider captions (especially Categories) retain their space.
+            # Each filter still shares any spare width with its neighbours.
+            primary.columnconfigure(col, weight=1)
             choice = CheckFilter(primary, label=label, values=values,
                                  all_label=f"{label}: All",
                                  case_sensitive=key in ("Status", "Units"),
                                  on_open=lambda k=key: self._refresh_filter_values(k),
                                  on_change=lambda k=key: self._ledger_filter_changed(k))
-            # Search has a compact fixed request. The six filter buttons share
-            # the remaining width, including in the smallest supported window.
+            choice.button.configure(width=0)
+            primary.columnconfigure(col, minsize=choice.button.winfo_reqwidth() + 8)
             choice.button.configure(width=1)
-            choice.grid(row=0, column=col, sticky="ew", padx=(10, 0))
+            choice.grid(row=0, column=col, sticky="ew", padx=(8, 0))
             self.ledger_filters[key] = choice
-        ttk.Button(primary, text="Dates...", style="Small.TButton", command=self.edit_date_filters).grid(row=0, column=8, padx=(10, 0))
-        self.reset_filters_button = ttk.Button(primary, text="Reset", style="Small.TButton",
+        ttk.Button(primary, text="Dates...", width=6, style="Small.TButton", command=self.edit_date_filters).grid(row=0, column=8, padx=(8, 0))
+        self.reset_filters_button = ttk.Button(primary, text="Reset", width=5, style="Small.TButton",
                                                command=self.reset_ledger_filters)
         self.reset_filters_button.grid(row=0, column=9, padx=(6, 0))
         self.date_filter_label = ttk.Label(top, text="All Dates", style="CardMuted.TLabel")
-        self.date_filter_label.pack(side="right")
+        self.date_filter_label.grid(row=0, column=2, sticky="e", padx=(16, 0))
+        def fit_ledger_header(event=None):
+            # Keep full-sized controls on small screens or with a long date range.
+            compact = (top.winfo_width() >= ledger_title.winfo_reqwidth() +
+                       primary.winfo_reqwidth() + self.date_filter_label.winfo_reqwidth() + 32)
+            if compact:
+                primary.grid_configure(row=0, column=1, columnspan=1, pady=0)
+            else:
+                primary.grid_configure(row=1, column=0, columnspan=3, pady=(12, 0))
+        top.bind("<Configure>", fit_ledger_header)
+        self.date_filter_label.bind("<Configure>", fit_ledger_header)
         tree_box = ttk.Frame(ledger_card, style="Card.TFrame")
-        tree_box.grid(row=2, column=0, sticky="nsew")
+        tree_box.grid(row=1, column=0, sticky="nsew")
         tree_box.rowconfigure(0, weight=1)
         tree_box.columnconfigure(0, weight=1)
         specs = [("date", "Date/Time", 23), ("name", "Name", 20), ("from_account", "From", 15), ("to_account", "To", 15), ("amount", "Amount", 11), ("units", "Units", 9),
@@ -1281,11 +1296,12 @@ class FlowApp(tk.Tk):
             resized=lambda before: self._columns_resized("ledger", before),
             click=self.sort_ledger)
         enable_multi_selection(self.ledger)
-        actions = ttk.Frame(ledger_card, style="Card.TFrame")
-        actions.grid(row=3, column=0, sticky="ew", pady=(12, 8))
-        for label, command in [("JSON record", self.show_flow_json)]:
-            ttk.Button(actions, text=label, command=command, style="Small.TButton").pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="Category Totals", style="Small.TButton", command=self.show_report).pack(side="right")
+        self.ledger_actions = ttk.Frame(self.footer)
+        self.ledger_actions.grid(row=0, column=1, padx=(12, 18))
+        ttk.Button(self.ledger_actions, text="JSON record", command=self.show_flow_json,
+                   style="Small.TButton").pack(side="left", padx=(0, 6))
+        ttk.Button(self.ledger_actions, text="Category Totals", style="Small.TButton",
+                   command=self.show_report).pack(side="left")
 
     def _ledger_background_click(self, event):
         """Empty ledger space starts a fresh entry; headings still sort/resize."""
@@ -2526,7 +2542,7 @@ class FlowApp(tk.Tk):
         chart_card.columnconfigure(0, weight=1)
         chart_card.rowconfigure(2, weight=1)
         self.chart_title = ttk.Label(chart_card, text="Account Balances", style="Section.TLabel")
-        self.chart_title.grid(row=0, column=0, sticky="w", pady=(0, 10))
+        self.chart_title.grid(row=0, column=0, sticky="w", pady=(0, 24))
         self.chart_message = tk.StringVar(self, "")
         self.chart_message_label = ttk.Label(chart_card, textvariable=self.chart_message,
                                             background=CARD, foreground="#a23838",
@@ -2550,6 +2566,7 @@ class FlowApp(tk.Tk):
         ttk.Label(chart_card, textvariable=self.chart_note, style="CardMuted.TLabel", wraplength=750).grid(row=4, column=0, sticky="w", pady=(10, 0))
         self.chart_inspect = tk.StringVar(self, "")
         ttk.Label(chart_card, textvariable=self.chart_inspect, style="CardMuted.TLabel", wraplength=750).grid(row=5, column=0, sticky="w", pady=(5, 0))
+        self.canvas.mpl_connect("draw_event", self._fit_chart_margins)
         self.canvas.mpl_connect("button_press_event", self.inspect_chart)
         self.canvas.mpl_connect("pick_event", self.toggle_chart_line)
         self.canvas.mpl_connect("motion_notify_event", self.hover_chart)
@@ -2574,6 +2591,31 @@ class FlowApp(tk.Tk):
             self.figure.set_size_inches(width / self.figure.dpi,
                                         height / self.figure.dpi, forward=False)
             self.canvas.draw_idle()
+
+    def _fit_chart_margins(self, event):
+        """Fit the unit/tick gutter and keep the first legend inside the canvas."""
+        if event.canvas is not self.canvas or event.canvas.is_saving():
+            return
+        width, height = self.figure.bbox.width, self.figure.bbox.height
+        if width <= 1 or height <= 1 or not self.chart_axes:
+            return
+        needed = 12
+        for axes in self.chart_axes.values():
+            bounds = axes.yaxis.get_tightbbox(event.renderer)
+            if bounds is not None:
+                needed = max(needed, axes.bbox.x0 - bounds.x0 + 12)
+        left = min(.8, max(.04, needed / width))
+        first_axes = next(iter(self.chart_axes.values()))
+        legend = first_axes.get_legend()
+        top = .88
+        if legend is not None:
+            legend_height = legend.get_window_extent(event.renderer).y1 - first_axes.bbox.y1
+            top = max(.3, min(top, 1 - (legend_height + 12) / height))
+        if (abs(self.figure.subplotpars.left - left) * width > 1 or
+                abs(self.figure.subplotpars.top - top) * height > 1):
+            self.figure.subplots_adjust(left=left, top=top)
+            # Tk suppresses draw_idle during an active idle paint.
+            self.after_idle(self.canvas.draw_idle)
 
     def _graph_controls(self):
         return (tuple(self.chart_account_pairs[i] for i in self.chart_accounts.curselection()),
@@ -3242,7 +3284,7 @@ class FlowApp(tk.Tk):
 
     def restore_database(self):
         self._prepare_dialog()
-        path = filedialog.askopenfilename(parent=self, title="Restore Flow backup", filetypes=[("SQLite database", "*.sqlite3 *.db"), ("All files", "*")])
+        path = filedialog.askopenfilename(parent=self, title="Restore flow backup", filetypes=[("SQLite database", "*.sqlite3 *.db"), ("All files", "*")])
         if path and messagebox.askyesno("Restore this backup?", "Replace the current database with this backup? The current database will first be copied to a safety backup.", parent=self):
             try:
                 self.repo.restore(path)

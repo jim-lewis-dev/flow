@@ -268,7 +268,9 @@ class PeerNode(NearbyPairing):
                         name=_state(db, 'name'), peer_id=self._identity or _state(db, 'identity'),
                         peers=self.peers(), files=self.local_files(),
                         last_sync=int(_state(db, 'last_sync') or 0),
-                        error=_state(db, 'error'), discovery_error=_state(db, 'discovery_error'))
+                        error=_state(db, 'error'),
+                        peer_errors=json.loads(_state(db, 'peer_errors') or '{}'),
+                        discovery_error=_state(db, 'discovery_error'))
 
     def forget(self, peer_id):
         with self._db() as db:
@@ -346,7 +348,7 @@ class PeerNode(NearbyPairing):
         # Pairing and discovery retain their existing format. File exchange has
         # its own version gate, before opening a file or accepting an event body.
         if type(hdr.get('protocol')) is not int or hdr['protocol'] != store.PROTOCOL:
-            raise wire.Refused('Update Flow on both devices to synchronize this file.')
+            raise wire.Refused('Update flow on both devices to synchronize this file.')
         def reply(result):
             return dict(protocol=store.PROTOCOL, result=result)
         if op == 'catalog':
@@ -403,9 +405,9 @@ class PeerNode(NearbyPairing):
         from . import peer_store as store
         path = Path(path).expanduser().resolve()
         if not path.is_file():
-            raise ValueError('Choose an existing Flow file to share.')
+            raise ValueError('Choose an existing flow file to share.')
         if path == self.directory or self.directory in path.parents:
-            raise ValueError('Choose a Flow file outside the private device settings directory.')
+            raise ValueError('Choose a flow file outside the private device settings directory.')
         name = _name(name or path.stem)
         with self._db() as db, closing(Repository(path)) as repo:
             db.execute('BEGIN IMMEDIATE')
@@ -596,6 +598,7 @@ class PeerNode(NearbyPairing):
                         sent += outgoing
                         checked += 1
                     except (ValueError, RuntimeError, OSError, KeyError, TypeError, sqlite3.Error) as exc:
-                        errors.append((peer, f"{peer['name']} / {database_name(files[dataset]['name'])}: {wire.error_message(exc)}"))
+                        errors.append((peer, wire.error_message(exc, peer['name'],
+                            filename=database_name(files[dataset]['name']))))
             errors = self._save_peer_errors(errors, checked=True)
             return dict(received=received, sent=sent, checked=checked, errors=errors)

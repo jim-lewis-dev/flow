@@ -84,7 +84,7 @@ class PhonePeers:
     def node(self):
         with self._lock:
             if not self._foreground:
-                raise ValueError('Return to Flow to connect devices.')
+                raise ValueError('Return to flow to connect devices.')
             node = self._load()
             platform = _platform()
             if platform is not None:
@@ -125,7 +125,12 @@ class PhonePeers:
         if not (self.directory / 'devices.sqlite3').is_file() and not self._node:
             return {'enabled': False, 'peers': [], 'files': [], 'running': False}
         s = self._load().status()
-        return {**s, 'enabled': True, 'error': self.error or s.get('error', ''),
+        error = s.get('error', '')
+        # Device failures are shown with their paired device. Keep independent
+        # listener/lifecycle errors visible in the overall sharing status.
+        if error == '\n'.join(s.get('peer_errors', {}).values())[:500]:
+            error = ''
+        return {**s, 'enabled': True, 'error': self.error or error,
                 'files': [{'dataset': f['dataset'], 'name': f['name'], 'key': file_key(self.directory.parent, f['path'])}
                           for f in s.get('files', [])]}
 
@@ -207,8 +212,14 @@ def lifecycle(root, active):
 
 
 def network(root, action, payload):
+    device_name = None
     try:
-        return json.dumps({'ok': True, 'result': service(root).call(action, json.loads(payload))})
+        args = json.loads(payload)
+        peers = service(root)
+        if action == 'peer_join':
+            device_name = next((p['name'] for p in peers._load().peers()
+                                if p['peer_id'] == args.get('peer_id')), None)
+        return json.dumps({'ok': True, 'result': peers.call(action, args)})
     except Exception as exc:
         from flowledger.peer_wire import error_message
-        return json.dumps({'ok': False, 'error': error_message(exc)})
+        return json.dumps({'ok': False, 'error': error_message(exc, device_name)})

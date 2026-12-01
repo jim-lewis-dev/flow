@@ -191,7 +191,7 @@ public class DocumentFilesTest {
         write(provider.documents.get(original).toPath(), "new-desktop-edit");
         IOException conflict = assertThrows(IOException.class,
             () -> files.request("retry_save", new JSONObject()));
-        assertTrue(conflict.getMessage(), conflict.getMessage().contains("changed outside Flow"));
+        assertTrue(conflict.getMessage(), conflict.getMessage().contains("changed outside flow"));
         assertEquals("new-desktop-edit", content(original));
         assertEquals("phone-edit", engine.text());
 

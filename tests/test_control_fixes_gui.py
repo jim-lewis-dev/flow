@@ -89,6 +89,40 @@ class ControlFixGuiTests(IsolatedGuiTestCase):
         return next(widget for widget in descendants(self.app)
                     if isinstance(widget, ttk.Button) and widget.cget("text") == caption)
 
+    def test_ledger_header_and_footer_actions_fit_when_resized_or_dates_expand(self):
+        actions = self.app.ledger_actions.winfo_children()
+        controls = [self.app.search_entry, self.app.reset_filters_button,
+                    self.app.date_filter_label,
+                    *(choice.button for choice in self.app.ledger_filters.values()), *actions]
+        for geometry in ("1920x1200+0+0", "1366x768+0+0", "1120x700+0+0"):
+            for start, end in (("", ""), ("2026-10-01 00:00:00", "2026-12-31 23:59:59")):
+                with self.subTest(geometry=geometry, dates=(start, end)):
+                    self.app.geometry(geometry)
+                    self.app.filter_start.set(start)
+                    self.app.filter_end.set(end)
+                    self.app.refresh_ledger()
+                    self.pump()
+                    for widget in controls:
+                        self.assertTrue(widget.winfo_ismapped())
+                        self.assertGreaterEqual(widget.winfo_rootx(), self.app.winfo_rootx())
+                        self.assertLessEqual(widget.winfo_rootx() + widget.winfo_width(),
+                                             self.app.winfo_rootx() + self.app.winfo_width())
+                        self.assertLessEqual(widget.winfo_rooty() + widget.winfo_height(),
+                                             self.app.winfo_rooty() + self.app.winfo_height())
+                    for action in actions:
+                        self.assertGreater(action.winfo_rooty(), self.app.ledger.winfo_rooty() +
+                                           self.app.ledger.winfo_height())
+        self.select()
+        with patch.object(self.app, "_show_text") as show:
+            actions[0].invoke()
+            self.assertEqual(show.call_args.args[0], "Saved Flow JSON")
+        self.app.show_view("accounts")
+        self.pump()
+        self.assertFalse(self.app.ledger_actions.winfo_ismapped())
+        self.app.show_view("flows")
+        self.pump()
+        self.assertTrue(self.app.ledger_actions.winfo_ismapped())
+
     def test_starting_balance_first_click_places_caret_at_end(self):
         self.app.show_view("accounts")
         self.app.accounts_tree.selection_set('["Warehouse", "kg"]')

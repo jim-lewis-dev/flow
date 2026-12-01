@@ -1,4 +1,4 @@
-"""Choose a local or shared Flow file before opening a repository."""
+"""Choose a local or shared flow file before opening a repository."""
 from __future__ import annotations
 
 from contextlib import closing
@@ -24,7 +24,7 @@ def checked_file(path):
     """Inspect an existing file without creating or migrating it."""
     path = Path(path).expanduser().resolve(strict=True)
     if not path.is_file():
-        raise ValueError("Choose a Flow file.")
+        raise ValueError("Choose a flow file.")
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.15)) as conn:
         Repository._validate_database(conn)
     return path
@@ -99,7 +99,7 @@ class FilePicker(tk.Tk):
         self._local = known_files()
         self._listed_files = None
         self._scan_requested = True
-        self.title("Flow")
+        self.title("flow")
         self.configure(background=BG)
         self.tk.eval("proc bell {args} {}")
         FlowApp._configure_styles(self)
@@ -115,7 +115,7 @@ class FilePicker(tk.Tk):
         header.grid(row=0, sticky="ew")
         ttk.Label(header, text="flow", foreground=TEAL, background=CARD,
                   font=(FONT, 22, "bold")).pack(side="left")
-        ttk.Label(header, text="Open Flow", style="CardMuted.TLabel").pack(side="left", padx=18)
+        ttk.Label(header, text="Open flow", style="CardMuted.TLabel").pack(side="left", padx=18)
         content = ttk.Frame(self, padding=(24, 20, 24, 10))
         content.grid(row=1, sticky="nsew")
         content.columnconfigure(0, weight=1)
@@ -228,8 +228,8 @@ class FilePicker(tk.Tk):
         if self.busy:
             return
         self.peer.error = ""
-        filename = filedialog.askopenfilename(parent=self, title="Open Flow",
-                    filetypes=(("Flow files", "*.sqlite3 *.sqlite *.db"), ("All files", "*")))
+        filename = filedialog.askopenfilename(parent=self, title="Open flow",
+                    filetypes=(("flow files", "*.sqlite3 *.sqlite *.db"), ("All files", "*")))
         if filename:
             try:
                 self.finish(checked_file(filename))

@@ -3,7 +3,7 @@ set -euo pipefail
 project_dir="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 python_bin="${FLOW_PYTHON:-python3}"
 if ! "$python_bin" -c 'import sys; assert sys.version_info >= (3, 10); import tkinter; import matplotlib' >/dev/null 2>&1; then
-    echo 'Flow needs Python 3.10+, Tkinter, and Matplotlib.' >&2
+    echo 'flow needs Python 3.10+, Tkinter, and Matplotlib.' >&2
     echo 'On Ubuntu: sudo apt install python3-tk python3-matplotlib' >&2
     echo 'Install the missing dependencies, then run ./install.sh again.' >&2
     exit 1

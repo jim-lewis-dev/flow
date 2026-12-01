@@ -143,6 +143,41 @@ class GraphUiTests(IsolatedGuiTestCase):
         self.pump()
         self.assertEqual(controls.winfo_rooty(), panel_position)
 
+    def test_graph_margins_keep_large_ticks_units_and_long_legend_visible(self):
+        name = "Warehouse reserve for scheduled maintenance"
+        units = "kilograms of raw material"
+        self.repo.save_account(name, "123456789012345.125", "2026-10-01", units)
+        self.repo.save_flow(dict(units=units, date="2026-10-02", from_account=name,
+                                 to_account="Workshop", amount="123456789.125",
+                                 status="Complete"))
+        self.app.refresh_all()
+        self.app.chart_combined.set(True)
+        self.app.attributes("-fullscreen", False)
+        for geometry in ("1920x1200+0+0", "1366x768+0+0", "1120x700+0+0"):
+            with self.subTest(geometry=geometry):
+                self.app.geometry(geometry)
+                self.select(name)
+                self.pump()
+                self.app.canvas.draw()
+                renderer = self.app.canvas.get_renderer()
+                axes = self.app.axes
+                bounds = self.app.figure.bbox
+                unit_bounds = axes.yaxis.label.get_window_extent(renderer)
+                self.assertGreaterEqual(unit_bounds.x0, 8)
+                self.assertLess(unit_bounds.x0, 20)
+                for label in [axes.yaxis.label, *axes.get_yticklabels()]:
+                    if not label.get_visible() or not label.get_text():
+                        continue
+                    box = label.get_window_extent(renderer)
+                    self.assertGreaterEqual(box.x0, 0)
+                    self.assertLessEqual(box.x1, bounds.x1)
+                legend = axes.get_legend().get_window_extent(renderer)
+                self.assertGreaterEqual(legend.x0, 0)
+                self.assertLessEqual(legend.x1, bounds.x1)
+                self.assertLessEqual(legend.y1, bounds.y1 - 8)
+                self.assertGreaterEqual(legend.y0, axes.bbox.y1)
+                self.assertEqual(axes.yaxis.label.get_rotation(), 90)
+
     def hover(self, at, amount):
         from matplotlib.backend_bases import MouseEvent
         from matplotlib.dates import date2num
