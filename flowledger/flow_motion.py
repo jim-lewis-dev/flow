@@ -1,6 +1,7 @@
 """Read-only event selection and pulse sizing for the Experimental flow view."""
 from __future__ import annotations
 
+from colorsys import hls_to_rgb
 from decimal import Decimal
 from math import log10
 from typing import Iterable
@@ -8,9 +9,9 @@ from typing import Iterable
 from .core import STATUSES, normalize_date, normalize_flow_date, parse_quantity
 
 
-def select_events(flows: Iterable[dict], start: str, end: str, units: str,
+def select_events(flows: Iterable[dict], start: str, end: str, units: str | Iterable[str],
                   statuses: Iterable[str]) -> list[dict]:
-    """Select one unit's eligible flows in timestamp order, preserving tie order.
+    """Select eligible units in timestamp order, preserving simultaneous flows.
 
     A date-only end includes that entire day. An explicit end time includes
     events through that second. Returned records retain their original fields,
@@ -26,12 +27,32 @@ def select_events(flows: Iterable[dict], start: str, end: str, units: str,
     if not selected.issubset(STATUSES):
         raise ValueError("Unknown flow status.")
     selected.discard("Canceled")
+    selected_units = {units} if isinstance(units, str) else set(units)
     return sorted(
         (flow for flow in flows
-         if flow["status"] in selected and flow["units"] == units
+         if flow["status"] in selected and flow["units"] in selected_units
          and beginning <= normalize_date(flow["date"]) <= finish),
         key=lambda flow: normalize_date(flow["date"]),
     )
+
+
+def unit_colors(units: Iterable[str]) -> dict[str, str]:
+    """Assign distinct colors from the file's units, independent of selection.
+
+    Both interfaces use this palette. Additional hues extend it without
+    repeating colors when a file contains more units than the base palette.
+    """
+    names = sorted(set(units), key=lambda value: (value.casefold(), value))
+    colors = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00",
+              "#56B4E9", "#7B2CBF", "#5A5A5A"]
+    index = 0
+    while len(colors) < len(names):
+        rgb = hls_to_rgb((index * 0.61803398875) % 1, 0.36 + 0.10 * (index % 3), 0.65)
+        color = "#" + "".join(f"{round(channel * 255):02X}" for channel in rgb)
+        if color not in colors:
+            colors.append(color)
+        index += 1
+    return dict(zip(names, colors))
 
 
 def grouped_events(events: Iterable[dict]) -> list[tuple[str, list[dict]]]:

@@ -100,7 +100,9 @@ Canceled flows remain in the ledger but affect no balances. Forecasts use ordina
 
 ## Experimental: the account map
 
-Accounts become nodes; flows travel between them. Direction shows where a resource moves, and pulse size represents quantity. The map uses the ledger filters plus its own date range, unit, and balance basis.
+Accounts become nodes; flows travel between them. Direction shows where a resource moves, and pulse size represents quantity within each unit. The map uses the ledger filters plus its own date range, selected units, and balance basis.
+
+Select one unit, Ctrl-click to add or remove units, or Shift-select a range. Their flows play together on one timeline. Dot colors and the legend identify each unit; account balances and totals remain separate for each resource.
 
 ![Camp account map: energy moving from the battery to equipment](docs/experimental.png)
 
@@ -108,7 +110,7 @@ Play, pause, or step through the timeline. Hover accounts for balances and total
 
 Drag accounts to arrange the map; positions are saved in the database. Drag the background or scroll to pan, Ctrl-scroll to zoom, and double-click empty space to fit. Playback does not alter records.
 
-In the camp map, Wh follows energy from Sun through Battery and the equipment to Heat. Switch Units to L to see Fresh tank supply Drinking, Cooking, and Washing, with wash water collected in Waste tank. Cooking appears in both views, with separate balances for each resource.
+In the camp map, Wh follows energy from Sun through Battery and the equipment to Heat. L follows Fresh tank through Drinking, Cooking, and Washing, with wash water collected in Waste tank. Select both units to watch energy and water together. Cooking carries both resources, with separate balances for each.
 
 The start/end buttons jump across the simulation; the speed slider runs from 0 to 5. Ledger filters let you isolate one route or category before playing it. Moving nodes changes the layout, not the transfers.
 

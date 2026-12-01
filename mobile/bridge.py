@@ -20,7 +20,7 @@ from flowledger.core import (
     APPLICATION_ID, SCHEMA_VERSION, Repository, STATUSES, decimal_sum, flow_sort_key,
     ledger_balance_at, normalize_date, normalize_flow_date, parse_quantity, quantity_text,
 )
-from flowledger.flow_motion import flow_direction, grouped_events, pulse_radius, select_events
+from flowledger.flow_motion import flow_direction, grouped_events, pulse_radius, select_events, unit_colors
 from flowledger.graphing import graph_timeline
 from flowledger.history import SessionHistory
 from flowledger.filenames import database_name
@@ -423,11 +423,14 @@ class MobileStore:
                 raise ValueError('Choose flows from the current ledger.')
             selected = set(selected)
         visible = [flow for flow in flows if selected is None or flow['flow_id'] in selected]
-        units = sorted({flow['units'] for flow in visible})
-        unit = args.get('units') or (units[0] if units else '')
-        if not isinstance(unit, str):
-            raise ValueError('Choose a unit.')
-        dates = [normalize_date(flow['date']) for flow in visible if flow['units'] == unit]
+        available_units = sorted({flow['units'] for flow in visible})
+        chosen = args.get('units', available_units[:1])
+        if isinstance(chosen, str):
+            chosen = [chosen] if chosen else []
+        if not isinstance(chosen, list) or any(not isinstance(unit, str) for unit in chosen):
+            raise ValueError('Choose units from the current ledger.')
+        units = [unit for unit in available_units if unit in chosen]
+        dates = [normalize_date(flow['date']) for flow in visible if flow['units'] in units]
         start = args.get('start') or (min(dates)[:10] if dates else '')
         end = args.get('end') or (max(dates)[:10] if dates else '')
         for label, value in [('Start', start), ('End', end)]:
@@ -436,9 +439,10 @@ class MobileStore:
                     normalize_flow_date(value)
                 except ValueError as error:
                     raise ValueError(label + ': ' + str(error)) from error
-        events = select_events(visible, start or end, end or start, unit, BASES[basis]) if start or end else []
+        events = select_events(visible, start or end, end or start, units, BASES[basis]) if start or end else []
         return flows, events, {
-            'units': unit, 'available_units': units, 'basis': basis,
+            'units': units, 'available_units': available_units, 'basis': basis,
+            'unit_colors': unit_colors(flow['units'] for flow in flows),
             'start': normalize_flow_date(start) if start else '',
             'end': normalize_flow_date(end) if end else ''
         }
@@ -465,15 +469,24 @@ class MobileStore:
                 positions.setdefault(name, (0.5 + 0.39 * math.cos(angle), 0.48 + 0.31 * math.sin(angle)))
         nodes = []
         for name in names:
-            account = self.repo.get_account(name, result['units'])
-            opening = account['opening_amount'] if account else None
-            nodes.append({
-                'name': name, 'x': positions[name][0], 'y': positions[name][1],
-                'opening_amount': opening,
-                'opening_display': 'Unknown' if opening is None else format_display(opening, result['units']),
-                'opening_at': account['opening_at'] if account else ''
-            })
-        maximum = max((parse_quantity(flow['amount']).copy_abs() for flow in events), default=0)
+            openings = []
+            for unit in result['units']:
+                account = self.repo.get_account(name, unit)
+                if account is None:
+                    continue
+                opening = account['opening_amount'] if account else None
+                openings.append({
+                    'units': unit, 'opening_amount': opening,
+                    'opening_display': 'Unknown' if opening is None else format_display(opening, unit),
+                    'opening_at': account['opening_at'] if account else ''
+                })
+            nodes.append({'name': name, 'x': positions[name][0], 'y': positions[name][1],
+                          'openings': openings})
+        # Each resource keeps its own visual scale; liters are not watt-hours.
+        maximum = {}
+        for flow in events:
+            unit = flow['units']
+            maximum[unit] = max(maximum.get(unit, 0), parse_quantity(flow['amount']).copy_abs())
         groups = []
         for when, group in grouped_events(events):
             motions = []
@@ -481,7 +494,8 @@ class MobileStore:
                 source, target = flow_direction(flow)
                 motions.append({**flow, 'source': source, 'target': target,
                                 'amount_display': format_display(flow['amount'], flow['units']),
-                                'radius': pulse_radius(flow['amount'], maximum)})
+                                'radius': pulse_radius(flow['amount'], maximum[flow['units']]),
+                                'color': result['unit_colors'][flow['units']]})
             groups.append({'date': when, 'flows': motions})
         return {**result, 'nodes': nodes, 'groups': groups}
 
@@ -496,27 +510,37 @@ class MobileStore:
             raise ValueError('Choose a current map step.')
         stamp = groups[step][0] if step >= 0 else ''
         shown = [flow for flow in events if not stamp or normalize_date(flow['date']) <= stamp]
-        incoming, outgoing = [], []
-        for flow in shown:
-            source, target = flow_direction(flow)
-            amount = parse_quantity(flow['amount']).copy_abs()
-            if source == name:
-                outgoing.append(amount)
-            if target == name:
-                incoming.append(amount)
-        incoming, outgoing = decimal_sum(incoming), decimal_sum(outgoing)
-        account = self.repo.get_account(name, result['units'])
-        opening = account['opening_amount'] if account else None
-        balance = ledger_balance_at(account, all_flows, stamp, BASES[result['basis']]) if account and stamp else None
-        display = lambda value: 'Unknown' if value is None else format_display(value, result['units'])
+        balances = []
+        for unit in result['units']:
+            account = self.repo.get_account(name, unit)
+            if account is None:
+                continue
+            incoming, outgoing = [], []
+            for flow in shown:
+                if flow['units'] != unit:
+                    continue
+                source, target = flow_direction(flow)
+                amount = parse_quantity(flow['amount']).copy_abs()
+                if source == name:
+                    outgoing.append(amount)
+                if target == name:
+                    incoming.append(amount)
+            incoming, outgoing = decimal_sum(incoming), decimal_sum(outgoing)
+            opening = account['opening_amount'] if account else None
+            balance = ledger_balance_at(account, all_flows, stamp, BASES[result['basis']]) if account and stamp else None
+            display = lambda value: 'Unknown' if value is None else format_display(value, unit)
+            balances.append({
+                'units': unit,
+                'opening_amount': opening, 'opening_display': display(opening),
+                'opening_at': account['opening_at'] if account else '',
+                'balance': None if balance is None else quantity_text(balance),
+                'balance_display': display(balance),
+                'incoming': quantity_text(incoming), 'incoming_display': display(incoming),
+                'outgoing': quantity_text(outgoing), 'outgoing_display': display(outgoing),
+            })
         return {
             'name': name, 'units': result['units'], 'basis': result['basis'],
-            'opening_amount': opening, 'opening_display': display(opening),
-            'opening_at': account['opening_at'] if account else '',
-            'at': stamp, 'balance': None if balance is None else quantity_text(balance),
-            'balance_display': display(balance),
-            'incoming': quantity_text(incoming), 'incoming_display': display(incoming),
-            'outgoing': quantity_text(outgoing), 'outgoing_display': display(outgoing),
+            'at': stamp, 'balances': balances,
             'scope': 'Shown through this step' if stamp else 'Shown in selected period'
         }
 
