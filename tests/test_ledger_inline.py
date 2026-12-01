@@ -253,14 +253,20 @@ class LedgerInlineEditingTests(IsolatedGuiTestCase):
 
     def test_date_only_edits_reset_time_and_full_timestamp_keeps_seconds(self):
         flow = self.seed(date="2026-10-02 13:45:12")
+        self.assertEqual(self.app.ledger.heading("date", "text"), "Date/Time")
+        self.assertEqual(self.app.ledger.set(flow["flow_id"], "date"), flow["date"])
         self.replace_cell(flow, "date", "2026-10-09")
         self.app.ledger_editor.close()
         self.assertEqual(self.app.form_vars["date"].get(), "2026-10-09")
         self.assertTrue(self.app.save_flow())
         self.assertEqual(self.repo.get_flow(flow["flow_id"])["date"], "2026-10-09")
+        self.assertEqual(self.app.ledger.set(flow["flow_id"], "date"), "2026-10-09")
         self.replace_cell(flow, "date", "2026-10-10 08:09:10")
+        self.assertEqual(self.app.ledger.set(flow["flow_id"], "date"), "2026-10-10 08:09:10")
         self.assertTrue(self.app.save_flow())
         self.assertEqual(self.repo.get_flow(flow["flow_id"])["date"], "2026-10-10 08:09:10")
+        self.app.refresh_ledger()
+        self.assertEqual(self.app.ledger.set(flow["flow_id"], "date"), "2026-10-10 08:09:10")
         no_time = self.seed(name="Date only")
         self.replace_cell(no_time, "date", "2026-10-11")
         self.assertTrue(self.app.save_flow())
@@ -488,15 +494,12 @@ class LedgerInlineEditingTests(IsolatedGuiTestCase):
         self.app.refresh_all()
         self.app.ledger.see(flow["flow_id"])
         self.pump()
-        ledger_height = self.app.ledger.winfo_height()
-        footer_height = self.app.selection_label.winfo_height()
+        ledger_bounds = (self.app.ledger.winfo_y(), self.app.ledger.winfo_height())
         self.assertTrue(self.app.ledger.bbox(flow["flow_id"], "notes"))
         self.click_cell(flow, "notes", twice=True)
         self.settle()
-        self.assertEqual(self.app.ledger.winfo_height(), ledger_height,
-                         "A row's notes preview must not shrink the ledger")
-        self.assertEqual(self.app.selection_label.winfo_height(), footer_height,
-                         "The selection footer remains one line")
+        self.assertEqual((self.app.ledger.winfo_y(), self.app.ledger.winfo_height()),
+                         ledger_bounds, "Selecting notes must not move or shrink the ledger")
         self.assertTrue(self.app.ledger.bbox(flow["flow_id"], "notes"))
         self.assertEqual(self.app.ledger_editor.field, "notes")
         cell = self.app.ledger_editor.input

@@ -37,19 +37,15 @@ def error_message(error, device=None):
     label = device or 'Device'
     code = error.errno if isinstance(error, OSError) else None
     if isinstance(error, ConnectionRefusedError) or code == errno.ECONNREFUSED:
-        return f'{label} unavailable. Open Flow on that device and try again.'
+        return f'{label} is offline. Open Flow on {device or "that device"} to share.'
     if isinstance(error, TimeoutError) or code == errno.ETIMEDOUT:
-        return (f'{label} did not respond. Keep Flow open on both devices and check '
-                'the local network, VPN, and firewall settings.')
+        return f'{label}: no response. Check Flow, Wi-Fi, VPN and firewall.'
     if isinstance(error, socket.gaierror):
-        return (f'Cannot find {device or "that address"} on the network. '
-                'Check the address and your network connection.')
+        return f'{label}: address not found. Check the address and network.'
     if code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN):
-        return (f'{label} unreachable. Check that both devices are on the same network '
-                'and that the VPN or firewall allows Flow.')
+        return f'{label}: unreachable. Check Wi-Fi, VPN and firewall.'
     if code in (errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE):
-        return (f'Connection to {device or "the other device"} was interrupted. '
-                'Keep Flow open on both devices and try again.')
+        return f'{label}: connection interrupted. Retry with Flow open.'
     message = str(error)
     return f'{device}: {message}' if device else message
 

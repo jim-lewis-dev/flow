@@ -170,7 +170,7 @@ class ControlFixGuiTests(IsolatedGuiTestCase):
         self.select_filter("Category", "Inventory")
         self.select_filter("Tag", "Measured")
         self.assertEqual(set(self.app.ledger_rows), {self.flows[0]["flow_id"]})
-        self.assertEqual(self.app.report_summary.get(), "Complete | 0.1250 kg")
+        self.assertEqual(self.app.report_rows, [self.flows[0]])
 
     def test_units_choices_follow_saved_flows_including_canceled_and_not_other_filters(self):
         expected = {flow["units"] for flow in self.flows}

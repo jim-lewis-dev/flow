@@ -206,6 +206,33 @@ class RowClipboardTests(IsolatedGuiTestCase):
             self.assertNotIn(removed,all_labels)
         self.assertEqual(all_labels.count("JSON record"),2)
 
+    def test_json_contains_all_selected_flows_in_ledger_order_with_current_edits(self):
+        second=self.repo.save_flow({**self.original,"flow_id":None,"name":"Second","amount":"0","units":"kg"})
+        self.repo.save_flow({**self.original,"flow_id":None,"name":"Unselected"})
+        self.app.refresh_all();self.pump()
+        self.select(self.original)
+        self.app.ledger.selection_add(second["flow_id"]);self.pump()
+        order=[fid for fid in self.app.ledger.get_children() if fid in self.app.ledger.selection()]
+        self.app.form_vars["name"].set("Edited before inspection")
+        with patch.object(self.app,"_show_text") as show:
+            self.app.show_flow_json()
+        records=json.loads(show.call_args.args[1])
+        self.assertEqual(records,[self.repo.get_flow(fid) for fid in order])
+        self.assertEqual(len(records),2)
+        self.assertEqual(self.repo.get_flow(self.original["flow_id"])["name"],"Edited before inspection")
+        self.assertEqual(set(self.app.ledger.selection()),set(order))
+
+    def test_json_requires_selection_and_does_not_skip_invalid_current_edits(self):
+        with patch.object(self.app,"_show_text") as show:
+            self.app.show_flow_json()
+            show.assert_not_called()
+            self.select(self.original)
+            self.app.form_vars["amount"].set("1 + (")
+            self.app.show_flow_json()
+            show.assert_not_called()
+        self.assertEqual(self.repo.get_flow(self.original["flow_id"]),self.original)
+        self.assertEqual(self.app.form_vars["amount"].get(),"1 + (")
+
     def test_close_finishes_valid_existing_edit_and_reopen_keeps_it(self):
         self.select(self.original)
         entry=self.app.form_widgets["name"].entry

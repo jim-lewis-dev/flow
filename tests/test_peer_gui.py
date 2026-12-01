@@ -74,6 +74,20 @@ class PeerDesktopTests(IsolatedGuiTestCase):
         self.assertFalse(self.peer.share_button.instate(["disabled"]))
         self.assertEqual([self.controller.book.tab(tab, "text") for tab in self.controller.book.tabs()],
                          ["Shared files", "Devices"])
+        detail = next(widget for widget in self.peer.files.winfo_children()
+                      if widget.winfo_class() == 'TLabel'
+                      and str(widget.cget('textvariable')) == str(self.peer.peer_detail))
+        first = 'Desktop is offline. Open Flow on Desktop to share.'
+        self.peer.state['error'] = first
+        self.peer.render()
+        self.app.update_idletasks()
+        single_height = detail.winfo_reqheight()
+        self.peer.state['error'] += '\nLaptop is offline. Open Flow on Laptop to share.'
+        self.peer.render()
+        self.app.update_idletasks()
+        self.assertEqual(self.peer.peer_detail.get(), self.peer.state['error'])
+        self.assertEqual(str(detail.cget('justify')), 'left')
+        self.assertGreater(detail.winfo_reqheight(), single_height)
 
     def test_demo_does_not_start_a_listener_even_with_an_existing_configuration(self):
         from flowledger.peer_network import default_config_dir

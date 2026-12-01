@@ -78,7 +78,7 @@ class SyncController:
         buttons = ttk.Frame(window)
         buttons.grid(row=1, column=0, sticky="ew", padx=18, pady=10)
         self.panel_notice = tk.StringVar(window)
-        ttk.Label(buttons, textvariable=self.panel_notice, wraplength=510).pack(side="left", fill="x", expand=True)
+        ttk.Label(buttons, textvariable=self.panel_notice, wraplength=510, justify="left").pack(side="left", fill="x", expand=True)
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         window.bind("<Escape>", lambda event: window.destroy())
         self._display_status()

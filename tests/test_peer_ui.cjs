@@ -20,6 +20,11 @@ const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
   run('renderPeerFile()');
   assert.equal(node('peer-share').disabled,false);
+  state.device.error='Desktop is offline. Open Flow on Desktop to share.\nLaptop is offline. Open Flow on Laptop to share.';
+  run('renderPeerDevice()');
+  assert.equal(node('peer-status').textContent.split('\n').length,2);
+  assert.match(fs.readFileSync(path.join(root,'style.css'),'utf8'),/#peer-status\s*\{[^}]*white-space:\s*pre-line/);
+  state.device.error='';
   state.dataset_name='money.sqlite3';state.files=[
     {name:'money.sqlite3',key:'money.sqlite3',location:'Local - on this phone'},
     {name:'money.sqlite3',key:'shared:001122/money.sqlite3',location:'Shared copy - 001122'}];

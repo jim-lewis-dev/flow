@@ -24,15 +24,15 @@ from discovery_test_support import isolate_discovery
 class PeerErrorMessagesTests(unittest.TestCase):
     def test_connection_failures_have_actionable_messages(self):
         refused = ConnectionRefusedError(errno.ECONNREFUSED, 'Connection refused')
-        self.assertEqual('Desktop unavailable. Open Flow on that device and try again.',
+        self.assertEqual('Desktop is offline. Open Flow on Desktop to share.',
                          peer_wire.error_message(refused, 'Desktop'))
-        self.assertEqual('Device unavailable. Open Flow on that device and try again.',
+        self.assertEqual('Device is offline. Open Flow on that device to share.',
                          peer_wire.error_message(refused))
         cases = [
-            (TimeoutError('timed out'), 'did not respond'),
-            (socket.gaierror(socket.EAI_NONAME, 'Name or service not known'), 'Cannot find Desktop'),
-            (OSError(errno.EHOSTUNREACH, 'No route to host'), 'Desktop unreachable'),
-            (ConnectionResetError(errno.ECONNRESET, 'Connection reset'), 'Connection to Desktop was interrupted')
+            (TimeoutError('timed out'), 'no response'),
+            (socket.gaierror(socket.EAI_NONAME, 'Name or service not known'), 'Desktop: address not found'),
+            (OSError(errno.EHOSTUNREACH, 'No route to host'), 'Desktop: unreachable'),
+            (ConnectionResetError(errno.ECONNRESET, 'Connection reset'), 'Desktop: connection interrupted')
         ]
         for error, expected in cases:
             with self.subTest(error=type(error).__name__):
@@ -146,7 +146,7 @@ class PeerNetworkTests(unittest.TestCase):
         reader.join(first_id, identity, target)
         host.port = host.status()["port"]
         host.stop()
-        message = "Desktop unavailable. Open Flow on that device and try again."
+        message = "Desktop is offline. Open Flow on Desktop to share."
         self.assertEqual([second_id], [f["dataset"] for f in reader.available()])
         self.assertEqual(message, reader.status()["error"])
         self.assertEqual([message], reader.sync_once()["errors"])
@@ -156,6 +156,13 @@ class PeerNetworkTests(unittest.TestCase):
         self.assertCountEqual([first_id, second_id], [f["dataset"] for f in reader.available()])
         self.assertEqual("", reader.status()["error"])
         self.assertEqual([], reader.sync_once()["errors"])
+        host.stop()
+        other.stop()
+        self.assertEqual([], reader.available())
+        self.assertEqual([message, "Laptop is offline. Open Flow on Laptop to share."],
+                         reader.status()["error"].splitlines())
+        reader.forget(other.status()["peer_id"])
+        self.assertEqual(message, reader.status()["error"])
 
     def test_unsupported_history_cannot_be_exchanged_or_shared_again(self):
         from flowledger import peer_store

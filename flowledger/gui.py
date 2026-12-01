@@ -889,7 +889,6 @@ class FlowApp(tk.Tk):
         self._flow_selected_ids = selected
         self.ledger.selection_set(selected)
         self.ledger.focus(self._flow_selection or "")
-        self._show_selection()
 
     def _set_account_selection(self, name, *, selection=None):
         selected = ((name,) if name else ()) if selection is None else selection
@@ -1241,7 +1240,7 @@ class FlowApp(tk.Tk):
         tree_box.grid(row=2, column=0, sticky="nsew")
         tree_box.rowconfigure(0, weight=1)
         tree_box.columnconfigure(0, weight=1)
-        specs = [("date", "Date", 13), ("name", "Name", 20), ("from_account", "From", 15), ("to_account", "To", 15), ("amount", "Amount", 11), ("units", "Units", 9),
+        specs = [("date", "Date/Time", 23), ("name", "Name", 20), ("from_account", "From", 15), ("to_account", "To", 15), ("amount", "Amount", 11), ("units", "Units", 9),
                  ("status", "Status", 10), ("category", "Category", 13), ("tags", "Tags", 17), ("notes", "Notes", 24)]
         self.ledger = ttk.Treeview(tree_box, columns=[spec[0] for spec in specs], show="headings", selectmode="extended")
         for key, label, weight in specs:
@@ -1287,11 +1286,6 @@ class FlowApp(tk.Tk):
         for label, command in [("JSON record", self.show_flow_json)]:
             ttk.Button(actions, text=label, command=command, style="Small.TButton").pack(side="left", padx=(0, 6))
         ttk.Button(actions, text="Category Totals", style="Small.TButton", command=self.show_report).pack(side="right")
-        self.report_summary = tk.StringVar(self, "")
-        ttk.Label(actions, textvariable=self.report_summary, style="CardMuted.TLabel").pack(side="right", padx=14)
-        self.selection_detail = tk.StringVar(self, "Double-click to edit | Ctrl+C / Ctrl+V copies rows | Delete removes | Changes save automatically")
-        self.selection_label = ttk.Label(ledger_card, textvariable=self.selection_detail, style="CardMuted.TLabel", width=1)
-        self.selection_label.grid(row=4, column=0, sticky="ew")
 
     def _ledger_background_click(self, event):
         """Empty ledger space starts a fresh entry; headings still sort/resize."""
@@ -1650,7 +1644,6 @@ class FlowApp(tk.Tk):
         selected = self._active_tree_row(self.ledger, self._flow_selection)
         if selected == self._flow_selection:
             self._flow_selected_ids = selection
-            self._show_selection()
             return
         before = self._unadded_draft("flow")
         old = self._flow_selection
@@ -1770,21 +1763,6 @@ class FlowApp(tk.Tk):
             self._committing = False
         return "break"
 
-    def _show_selection(self, event=None):
-        selection = self.ledger.selection()
-        if not selection:
-            self.selection_detail.set("Double-click to edit | Ctrl+C / Ctrl+V copies rows | Delete removes | Changes save automatically")
-            return
-        flow = self.ledger_rows.get(self._active_tree_row(self.ledger, self._flow_selection))
-        if flow:
-            tags = ", ".join(flow.get("tags", [])) or "No tags"
-            # Keep selecting a multiline note from resizing the ledger and
-            # moving the clicked bottom row out from under its cell editor.
-            notes = flow.get("notes", "")
-            detail = f"{flow['name']} | {flow['date'][:10]} | {tags}" + (f" | {notes}" if notes else "")
-            prefix = f"{len(selection)} selected | " if len(selection) > 1 else ""
-            self.selection_detail.set(prefix + detail.replace("\n", " | "))
-
     def sort_ledger(self, key):
         before = self._ledger_sort_state()
         self.sort_reverse = not self.sort_reverse if self.sort_column == key else False
@@ -1798,7 +1776,7 @@ class FlowApp(tk.Tk):
 
     @staticmethod
     def _flow_row_values(flow):
-        return (flow["date"][:10], flow["name"], flow["from_account"], flow["to_account"],
+        return (flow["date"], flow["name"], flow["from_account"], flow["to_account"],
                 format_display(flow["amount"], flow["units"]), flow["units"], flow["status"],
                 flow["category"], ", ".join(flow["tags"]),
                 flow["notes"].replace("\n", " | "))
@@ -1841,7 +1819,7 @@ class FlowApp(tk.Tk):
         except ValueError:
             pass  # Show incomplete input exactly; Save supplies validation.
         notes = self.notes_text.get("1.0", "end-1c")
-        displayed = (values["date"].get()[:10], values["name"].get(), values["from_account"].get(),
+        displayed = (values["date"].get(), values["name"].get(), values["from_account"].get(),
             values["to_account"].get(), amount, values["units"].get(), values["status"].get(),
             values["category"].get(),
             values["tags"].get(), notes.replace("\n", " | "))
@@ -1985,18 +1963,12 @@ class FlowApp(tk.Tk):
                 self.ledger.see(active)
             elif pending and pending == self.editing_id and pending not in self.ledger_rows:
                 self.status_message.set("Updated flow | Hidden by current filters")
-        else:
-            self._show_selection()
         self._sync_flow_draft()
         self.metric_vars[2].set(str(len(flows)))
         self.date_filter_label.configure(text=(self.filter_start.get() or "Any Start") + " -> " + (self.filter_end.get() or "Any End") if date_start or date_end else "All Dates")
         self.report_rows = [flow for flow in flows if flow["status"] != "Canceled"]
         for index, status in enumerate(("Complete", "Pending")):
             self.metric_vars[index].set(str(sum(f["status"] == status for f in self.report_rows)))
-        units = sorted({f["units"] for f in self.report_rows if f["status"] == "Complete"})
-        totals = [f"{format_display(decimal_sum(parse_quantity(f['amount']) for f in self.report_rows if f['status'] == 'Complete' and f['units'] == unit), unit)} {unit}"
-                  for unit in units]
-        self.report_summary.set("Complete | " + (" | ".join(totals) if totals else "0 flows"))
         if self.current_view == "experimental" and hasattr(self, "experimental"):
             self.experimental.refresh()
 
@@ -3146,11 +3118,20 @@ class FlowApp(tk.Tk):
         return dialog
 
     def show_flow_json(self):
-        flow = self.repo.get_flow(self.editing_id) if self.editing_id else None
-        if flow is None:
+        selected = set(self.ledger.selection())
+        rows = [fid for fid in self.ledger.get_children() if fid in selected]
+        if not rows:
             self.status_message.set("Select a saved flow.")
             return
-        return self._show_text("Saved Flow JSON", json.dumps(flow, indent=2, ensure_ascii=False))
+        if not self._finish_existing("flow"):
+            return
+        flows = [flow for fid in rows if (flow := self.repo.get_flow(fid)) is not None]
+        if not flows:
+            self.status_message.set("Select a saved flow.")
+            return
+        content = flows[0] if len(flows) == 1 else flows
+        title = "Saved Flow JSON" if len(flows) == 1 else "Selected Flows JSON"
+        return self._show_text(title, json.dumps(content, indent=2, ensure_ascii=False))
 
     def show_account_json(self):
         account = self._account_record(self.account_editing)

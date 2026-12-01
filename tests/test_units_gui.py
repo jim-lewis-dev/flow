@@ -387,12 +387,6 @@ class UnitsGuiTests(IsolatedGuiTestCase):
         self.assertNotIn("USD", tooltip.get_text())
         self.assertFalse(self.app.chart_tooltips[self.app.chart_axes["USD"]].get_visible())
 
-    def test_complete_volume_lists_units_separately(self):
-        self.seed()
-        self.seed(units="USD", to_account="Shop", amount="10")
-        self.assertEqual(self.app.report_summary.get(), "Complete | 10.00 USD | 0.1250 kg")
-        self.assertNotIn("10.125", self.app.report_summary.get())
-
     def test_graph_reports_float_overflow_and_underflow_without_changing_records(self):
         cases = (("large", "1" + "0" * 400, ".125"),
                  ("tiny", "0", "." + "0" * 400 + "1"))

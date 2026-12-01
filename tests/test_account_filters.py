@@ -105,7 +105,7 @@ class AccountFilterTests(IsolatedGuiTestCase):
         self.app.refresh_ledger()
         self.assertEqual(self.names(), {"Lunch"})
         self.assertEqual([value.get() for value in self.app.metric_vars], ["1", "0", "1"])
-        self.assertEqual(self.app.report_summary.get(), 'Complete | 12.00 USD')
+        self.assertEqual(self.app.report_rows, [self.flows["Lunch"]])
 
     def test_choices_use_saved_endpoints_independent_of_other_filters(self):
         expected_from = {"Checking", "AmEx", "Shop", "Checking Reserve", "Cash"}

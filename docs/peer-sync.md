@@ -32,11 +32,49 @@ a device removes its saved connection and its status errors immediately. It keep
 The other device may still remember the old pairing; it can accept a fresh
 request with a new confirmation.
 
-Desktop joins use `~/.local/share/flowledger/shared/<name>.sqlite3`, or the
-equivalent location under `$XDG_DATA_HOME`. Choose a readable, unique filename;
-existing files are never overwritten or silently numbered. If the shared name
-is not a valid filename or is already taken here, choose a different shared
-name on the device offering the file before joining.
+## Local and shared files
+
+Every open file is stored locally. **Share this file** registers the current
+desktop file in place; it does not create a second copy. **Join** creates a
+local copy of another device's shared dataset. The dataset identity determines
+what syncs; a matching filename does not link two independent files.
+
+On desktop:
+
+| Open | File used |
+| --- | --- |
+| `flow` | `~/.local/share/flowledger/flow.sqlite3` |
+| `flow Money` | `Money.sqlite3` in the current directory if present; otherwise in `~/.local/share/flowledger` |
+| `flow /path/to/Money.sqlite3` | That exact file |
+| **Sync > Shared files > Open local copy** | The selected joined or shared file, in a new window |
+
+Named files are created if absent. Names are case-sensitive on Linux. The
+command does not search the sharing catalog or select a different mode; a
+file already registered for sharing remains shared however you open it.
+
+Desktop joins use `~/.local/share/flowledger/shared/<name>.sqlite3`. For example:
+
+```bash
+flow "$HOME/.local/share/flowledger/shared/Money.sqlite3"
+```
+
+`$XDG_DATA_HOME`, if set, replaces `~/.local/share` in these default locations.
+Desktop joins need an unused filename; existing files are never overwritten
+or silently numbered. If that name is already taken, choose a different
+shared name on the offering device before joining. Shared labels are not
+globally unique, so distinct names for unrelated datasets avoid ambiguity.
+
+On Android, reopen a joined file under **Files > Your files**. The phone keeps
+local files and joined copies separately and remembers the last opened file.
+Sharing a private phone file registers it in place. Sharing a document opened
+through Android's picker creates a separate phone copy; the original document
+stays where it was.
+
+**Stop sharing** removes only this device's catalog entry. It keeps the data
+and sharing identity; copies on other devices can still exchange edits.
+Sharing that file again resumes the same dataset. Renaming it or copying the
+database does not make it independent. Create a fresh file for a separate
+dataset, then share that file under a distinct name.
 
 Flows, account starting balances, tags and saved node positions travel with
 their changes. The undo stack, screen selections and audit log stay local.
@@ -45,9 +83,12 @@ On Linux, device keys and the list of files you share live separately under
 `~/.config/flow/peers/` (or `$XDG_CONFIG_HOME/flow/peers/`). Those settings
 belong to that installation; do not copy them to another device.
 
+## Connections
+
 Devices exchange changes while Flow is open and the phone app is in the
 foreground. A desktop window can be minimized. An unavailable device does not
-block other reachable devices; open Flow on it and try again. If A meets B
+block other reachable devices; open Flow on it and try again. All registered
+shared files can exchange edits, not just the file currently displayed. If A meets B
 today and B meets C tomorrow, C can learn A's changes
 even if A is off. If **no pair ever
 overlaps**, nothing travels. Changes wait on disk. An idle network drive is
@@ -79,8 +120,8 @@ sudo ufw allow from YOUR_LAN_CIDR to any port 47621 proto tcp
 sudo ufw allow from YOUR_LAN_CIDR to any port 47622 proto udp
 ```
 
-Keep Flow current on every device. Device pairings survive updates. Local
-files can be shared directly; sharing gives them a new dataset identity.
+Keep Flow current on every device. Device pairings survive updates. Sharing
+a standalone file for the first time gives it a new dataset identity.
 
 Linux uses OpenSSL to create a device identity once; the phone uses Android.
 The initial snapshot is limited to 56 MiB of serialized records. After joining, edits travel in batches of up to

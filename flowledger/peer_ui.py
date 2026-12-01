@@ -330,7 +330,7 @@ class PeerController:
         self.find_button.pack(side="left", padx=6)
         self.sync_button = ttk.Button(bar, text="Sync now", command=lambda: self._submit("sync_once"))
         self.sync_button.pack(side="right")
-        ttk.Label(f, textvariable=self.peer_detail, wraplength=590).grid(row=6, sticky="w", pady=(10, 0))
+        ttk.Label(f, textvariable=self.peer_detail, wraplength=590, justify="left").grid(row=6, sticky="w", pady=(10, 0))
         self._build_devices()
         book.bind("<Destroy>", self._close_pairing_dialog, add="+")
         self.poll(force=True)

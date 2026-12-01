@@ -287,7 +287,7 @@ class PeerNode(NearbyPairing):
             errors = json.loads(_state(db, 'peer_errors') or '{}')
             errors.pop(peer_id, None)
             _state(db, 'peer_errors', json.dumps(errors))
-            _state(db, 'error', '; '.join(errors.values())[:500])
+            _state(db, 'error', '\n'.join(errors.values())[:500])
 
     def _peer_snapshot(self):
         # Tokens stay private; they let an older network attempt distinguish a
@@ -305,7 +305,7 @@ class PeerNode(NearbyPairing):
                     previous = errors.get(peer['peer_id'])
                     errors[peer['peer_id']] = previous + '; ' + message if previous else message
             _state(db, 'peer_errors', json.dumps(errors))
-            _state(db, 'error', '; '.join(errors.values())[:500])
+            _state(db, 'error', '\n'.join(errors.values())[:500])
             if checked:
                 _state(db, 'last_sync', _now())
             return list(errors.values())

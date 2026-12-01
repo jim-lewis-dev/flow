@@ -71,9 +71,10 @@ Zero amounts can keep dated notes; negative amounts reverse the transfer's effec
 Fill the top form, then choose **Add Flow**. The hint lists missing required fields. A fresh form defaults to the current local date and time, including seconds; date-only entries still work. **Clear Flow** resets the form and selection. Drafts survive tab switches.
 
 Select a row or double-click a cell to edit. Valid changes save as you finish each field; sorting waits until you leave the row.
+The desktop ledger's **Date/Time** column shows saved timestamps in full, including seconds; date-only entries stay date-only.
 
 - **Find:** search or combine account, unit, status, category, tag, and date filters.
-- **Inspect:** Ctrl-click or Shift-click selects rows; hover for account, category, and unit totals.
+- **Inspect:** Ctrl-click or Shift-click selects rows; hover for account, category, and unit totals. **JSON record** shows the selected flow, or an array containing every selected flow.
 - **Reuse:** Ctrl+C / Ctrl+V duplicate selected flows with new IDs.
 - **Correct:** Delete removes selected flows. Ctrl+Z / Ctrl+Y undo and redo during the session.
 
@@ -148,7 +149,7 @@ flow energy
 flow /path/to/travel.sqlite3
 ```
 
-`flow money` looks for `money.sqlite3` locally, then in `~/.local/share/flowledger`, creating it there if needed. Explicit paths are used directly. Without a name, Flow opens `flow.sqlite3` in that default directory.
+`flow money` looks for `money.sqlite3` in the current directory, then in `~/.local/share/flowledger`, creating it there if needed. Names are case-sensitive on Linux. Explicit paths are used directly. Without a name, Flow opens `flow.sqlite3` in that default directory. `$XDG_DATA_HOME`, if set, replaces `~/.local/share`.
 
 The app displays database names without their file extension. Existing files keep their names and locations on disk.
 
@@ -156,7 +157,15 @@ Close Flow before copying a standalone database to another computer. The file ca
 
 Under **Sync**, pair devices, share a file, and join it on the others. Each device saves locally and exchanges changes while Flow is open. Any paired device holding the file can pass along edits, so no particular computer needs to stay on. Edits merge by field, with the latest actual edit winning. See [share a file](docs/peer-sync.md) for pairing, offline work, and merging.
 
-Joined desktop copies use readable filenames, such as `~/.local/share/flowledger/shared/Money.sqlite3`. Shared filenames must be unique on each device.
+Sharing a standalone file registers that file in place. Joining someone else's file creates a separate local copy. A standalone `Money` and a joined `Money` can coexist; matching names do not connect them. Sharing follows the file's dataset identity, not the command used to open it.
+
+To reopen a joined file, select it under **Sync > Shared files > Open local copy**, or use its path:
+
+```bash
+flow "$HOME/.local/share/flowledger/shared/Money.sqlite3"
+```
+
+`flow Money` does not search the `shared` directory. Desktop joins require an unused filename there. Choose distinct names for unrelated shared files; see the [sharing guide](docs/peer-sync.md#local-and-shared-files) for details.
 
 The **Data** tab offers CSV/JSON import and export, plus full database backup and restore. Imports preview duplicates and conflicts. CSV/JSON files contain flows only; [examples](examples/README.md) show the format.
 

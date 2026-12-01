@@ -14,6 +14,7 @@ Start with the camp example to explore the controls without using your own recor
 ## Install on Android
 
 Download the signed APK from the newest [Android preview release](https://github.com/jim-lewis-dev/flow/releases).
+Each release identifies its Android build and included Flow engine version.
 This build is for ARM64 phones running Android 8 or newer; it has been tested
 on the Samsung Galaxy S24 family.
 
@@ -95,6 +96,13 @@ units, and map positions travel together.
    shared file, and join. A standalone file with the same name stays in place.
    Under Your files, Local and Shared copy identify the two separate ledgers.
    Display names can match; a dataset's internal identity determines what syncs.
+
+Reopen a joined file under **Files > Your files**. There is no separate shared
+mode: its saved sharing identity determines which devices exchange its edits.
+Sharing a private phone file uses that file in place. An unrelated local file
+of the same name stays independent. Use distinct shared names for unrelated
+datasets, especially when joining from a desktop, where each joined filename
+must be unused.
 
 Shared files exchange edits while Flow is open on reachable, paired devices.
 Two paired phones can exchange edits without a desktop. Keeping multiple files

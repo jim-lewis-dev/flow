@@ -53,3 +53,5 @@
 #nearby-candidates .outline{width:100%;text-align:left;overflow-wrap:anywhere;margin-bottom:6px}
 #nearby-verify .file-actions{display:flex;flex-wrap:wrap;gap:6px}
 #nearby-stop{margin-top:8px}
+
+#peer-status{white-space:pre-line}
