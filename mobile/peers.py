@@ -210,4 +210,5 @@ def network(root, action, payload):
     try:
         return json.dumps({'ok': True, 'result': service(root).call(action, json.loads(payload))})
     except Exception as exc:
-        return json.dumps({'ok': False, 'error': str(exc)})
+        from flowledger.peer_wire import error_message
+        return json.dumps({'ok': False, 'error': error_message(exc)})

@@ -33,7 +33,7 @@ A saved flow has the ten user-facing fields plus its internal ID:
 }
 ```
 
-The entry form requires Date, From, To, Amount, and Units. Date defaults to today and Units to USD. Time, Name, Tags, and Notes may be omitted; a blank Name becomes `From -> To`. Status defaults to Complete and Category to Uncategorized. Suggestions reflect saved flows rather than unsaved typing.
+The entry form requires Date, From, To, Amount, and Units. A fresh form defaults to the current local date and time through seconds, and Units to USD. Time, Name, Tags, and Notes may be omitted; a blank Name becomes `From -> To`. Status defaults to Complete and Category to Uncategorized. Suggestions reflect saved flows rather than unsaved typing.
 
 Account names are identities, matched after trimming whitespace and case folding. Unit names are trimmed but retain case: `mW` and `MW` differ. Amount must be a finite decimal and may be positive, zero, or negative; a starting balance can also be unknown (`null`). Decimal strings avoid binary float rounding and preserve arbitrary supported precision. Read-only displays show USD to two places and other units to four by default; balance calculations and record values remain exact.
 

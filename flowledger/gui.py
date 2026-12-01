@@ -35,6 +35,7 @@ from .experimental import ExperimentalView
 from .units import decimal_places, format_display
 from .table_columns import ColumnDrag, displayed_columns, sort_rows, enable_column_sort
 from .table_selection import enable_multi_selection
+from .filenames import file_location
 
 BG = "#f2f5f2"
 CARD = "#ffffff"
@@ -415,15 +416,18 @@ class FlowApp(tk.Tk):
         values = (self._flow_snapshot() if kind == "flow" else
                   tuple(v.get() for v in self.account_vars.values()))
         title = self.form_title if kind == "flow" else self.account_title
-        return self._draft_identity(kind), values, getattr(self, "_clean_" + kind), title.cget("text")
+        # Undo restores the default timestamp too, so a cleared form stays clear.
+        return (self._draft_identity(kind), values, getattr(self, "_clean_" + kind),
+                title.cget("text"), self._cleared_flow if kind == "flow" else None)
 
     def _put_draft_state(self, kind, state):
-        identity, values, clean, title = state
+        identity, values, clean, title, cleared = state
         self._close_popups()
         self._loading = True
         try:
             if kind == "flow":
                 self._flow_input_error = None
+                self._cleared_flow = cleared
                 self.ledger_editor.close(commit=False)
                 self._restore_draft_row()
                 self.editing_id = identity
@@ -1416,7 +1420,7 @@ class FlowApp(tk.Tk):
             self._flow_edit_base = None
             self._active_edit = None
             self._draft_redo = None
-            defaults = {"date": datetime.now().strftime("%Y-%m-%d"), "from_account": "", "to_account": "", "amount": "", "units": "USD", "status": "Complete", "name": "", "category": "Uncategorized", "tags": ""}
+            defaults = {"date": self._now(), "from_account": "", "to_account": "", "amount": "", "units": "USD", "status": "Complete", "name": "", "category": "Uncategorized", "tags": ""}
             for key, value in defaults.items():
                 self.form_vars[key].set(value)
             self.notes_text.delete("1.0", "end")
@@ -2053,7 +2057,7 @@ class FlowApp(tk.Tk):
         self.refresh_accounts(preserve_edit=preserve_accounts)
         self.refresh_chart_accounts()
         if hasattr(self, "db_path_label"):
-            self.db_path_label.configure(text=str(self.repo.path))
+            self.db_path_label.configure(text=file_location(self.repo.path))
         if self.current_view == "charts":
             if self._chart_auto_dates:
                 self._fit_chart_dates()
@@ -3114,7 +3118,7 @@ class FlowApp(tk.Tk):
         card = self._card(page)
         card.grid(row=2, column=0, columnspan=2, sticky="ew")
         ttk.Label(card, text="DATABASE", style="Field.TLabel").pack(anchor="w")
-        self.db_path_label = ttk.Label(card, text=str(self.repo.path), style="CardMuted.TLabel", wraplength=950)
+        self.db_path_label = ttk.Label(card, text=file_location(self.repo.path), style="CardMuted.TLabel", wraplength=950)
         self.db_path_label.pack(anchor="w", pady=(6, 16))
         ttk.Button(card, text="View Schema", command=self.show_schema).pack(anchor="w", pady=(0, 16))
         ttk.Label(card, text=f"Version {__version__} | Local desktop | SQLite", style="CardMuted.TLabel").pack(anchor="w")

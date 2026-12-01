@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .peer_ui import PeerController
+from .filenames import database_name
 
 
 class SyncController:
@@ -49,7 +50,7 @@ class SyncController:
         peer = self.peer
         self.app.sync_button.configure(text=peer.short_status() or "Sync")
         local = peer.local_entry()
-        location = ("Shared | " + local["name"] if local else
+        location = ("Shared | " + database_name(local["name"]) if local else
                     "Local peer copy" if peer.dataset else "Local")
         if self.app.file_context.get() != location:
             self.app.file_context.set(location)

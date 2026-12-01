@@ -46,7 +46,9 @@ On Linux, device keys and the list of files you share live separately under
 belong to that installation; do not copy them to another device.
 
 Devices exchange changes while Flow is open and the phone app is in the
-foreground. If A meets B today and B meets C tomorrow, C can learn A's changes
+foreground. A desktop window can be minimized. An unavailable device does not
+block other reachable devices; open Flow on it and try again. If A meets B
+today and B meets C tomorrow, C can learn A's changes
 even if A is off. If **no pair ever
 overlaps**, nothing travels. Changes wait on disk. An idle network drive is
 not a peer. Do not open the same live SQLite file on multiple devices.

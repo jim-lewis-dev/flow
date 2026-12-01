@@ -15,7 +15,8 @@ from types import SimpleNamespace
 import tkinter as tk
 from tkinter import ttk
 
-from . import peer_store
+from . import peer_store, peer_wire
+from .filenames import database_name, file_location
 from .peer_network import PeerNode, default_config_dir
 
 
@@ -34,7 +35,7 @@ def copy_path(name):
     if target.parent.is_dir():
         for entry in target.parent.iterdir():
             if entry.name.casefold() == target.name.casefold() and entry.name != target.name:
-                raise ValueError('A shared file with that name already exists: ' + entry.name)
+                raise ValueError('A shared file with that name already exists: ' + database_name(entry.name))
     return target
 
 
@@ -100,11 +101,8 @@ class _Worker:
                             owns_window = False
                     elif action != "status":
                         getattr(node, action)(*args)
-                except TimeoutError:
-                    error = ("Connection timed out. Check both devices are on the same Wi-Fi "
-                             "and that the LAN allows Flow on TCP 47621.")
                 except Exception as exc:
-                    error = str(exc) or "Could not reach the other device."
+                    error = peer_wire.error_message(exc)
                 try:
                     if node is not None:
                         status = node.status()
@@ -300,7 +298,7 @@ class PeerController:
         bar = ttk.Frame(f)
         bar.grid(row=1, sticky="ew", pady=(8, 15))
         ttk.Label(bar, text="Shared name").pack(side="left")
-        self.shared_name.set(Path(self.app.repo.path).stem)
+        self.shared_name.set(database_name(Path(self.app.repo.path).name))
         self.name_entry = ttk.Entry(bar, textvariable=self.shared_name, width=24)
         self.name_entry.pack(side="left", padx=7)
         self.share_button = ttk.Button(bar, text="Share this file", command=self._share)
@@ -481,7 +479,7 @@ class PeerController:
         if local:
             self._submit("unshare", local["dataset"])
         elif self.can_share():
-            self._submit("share", self.app.repo.path, self.shared_name.get().strip())
+            self._submit("share", self.app.repo.path, database_name(self.shared_name.get().strip()))
 
     def can_share(self):
         return not self.app.demo and self.app.repo.path != ":memory:"
@@ -509,7 +507,7 @@ class PeerController:
             try:
                 path = copy_path(row[0])
                 if path.exists() or path.is_symlink():
-                    raise ValueError("A shared file named " + path.name + " already exists here. "
+                    raise ValueError("A shared file named " + database_name(path.name) + " already exists here. "
                                      "Choose a different shared name on the device offering it.")
             except (OSError, ValueError) as exc:
                 self.notice.set(str(exc))
@@ -518,7 +516,7 @@ class PeerController:
 
     def _buttons(self):
         row = (self._file_rows or {}).get(next(iter(self.tree.selection()), ""))
-        self.selected_info.set((row[2] or ("From " + row[1])) if row else "")
+        self.selected_info.set((file_location(row[2]) if row[2] else "From " + row[1]) if row else "")
         self.join_button.configure(text="Open local copy" if row and row[2] else "Join on this device",
                                    state="normal" if row and not self.pending else "disabled")
 
@@ -527,11 +525,11 @@ class PeerController:
         state = "disabled" if busy else "normal"
         local = self.local_entry()
         can_share = self.can_share()
-        self.file_label.set(("Shared as " + local["name"] if local else
+        self.file_label.set(("Shared as " + database_name(local["name"]) if local else
                              "Peer file | Not offered from this location" if self.dataset else
-                             "Demo | Device sharing is off" if self.app.demo else "This file is local only") + "\n" + self.app.repo.path)
+                             "Demo | Device sharing is off" if self.app.demo else "This file is local only") + "\n" + file_location(self.app.repo.path))
         if local:
-            self.shared_name.set(local["name"])
+            self.shared_name.set(database_name(local["name"]))
         self.name_entry.configure(state="normal" if can_share and not local and not busy else "disabled")
         self.share_button.configure(text="Stop sharing" if local else "Share this file",
                                     state="normal" if can_share and not busy else "disabled")
@@ -540,7 +538,7 @@ class PeerController:
             selected = next(iter(self.tree.selection()), "")
             self.tree.delete(*self.tree.get_children())
             for dataset, row in rows.items():
-                self.tree.insert("", "end", iid=dataset, values=row[:2])
+                self.tree.insert("", "end", iid=dataset, values=(database_name(row[0]), row[1]))
             if selected in rows:
                 self.tree.selection_set(selected)
             self._file_rows = rows

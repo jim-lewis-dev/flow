@@ -306,6 +306,15 @@ class MobileTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.store.open(bad,create=True)
         with self.assertRaisesRegex(ValueError,'already exists'):
             self.store.open('flow',create=True)
+        with self.assertRaisesRegex(ValueError,'already exists'):
+            self.store.open('flow.SQLITE3',create=True)
+        self.store.dispatch('new_dataset', {'name': 'water.reserve.SQLITE3'})
+        self.assertEqual(self.store.dataset, 'water.reserve.sqlite3')
+        self.assertEqual(Path(self.store.repo.path).name, 'water.reserve.sqlite3')
+        self.assertEqual(self.store.dispatch('prepare_export', {})['name'], 'water.reserve.sqlite3')
+        self.store.open('flow.sqlite3')
+        self.assertEqual(self.store.repo.path, path)
+        self.assertEqual(len(self.store.repo.list_flows()), 1)
 
     def test_documents_with_same_name_and_phone_only_files_stay_separate(self):
         local=self.add(name='Local original')

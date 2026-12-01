@@ -22,6 +22,7 @@ import time
 from . import peer_wire as wire
 from .peer_nearby import NearbyPairing, _get as _near_get, _set as _near_set
 from .core import APPLICATION_ID, SCHEMA_VERSION, Repository
+from .filenames import database_name
 
 
 def default_config_dir():
@@ -477,7 +478,7 @@ class PeerNode(NearbyPairing):
                     result.append(dict(dataset=item['dataset'], name=item['name'],
                                        peer_id=peer['peer_id'], peer_name=peer['name']))
             except (ValueError, OSError, KeyError, TypeError) as exc:
-                errors.append((peer, f"{peer['name']}: {exc}"))
+                errors.append((peer, wire.error_message(exc, peer['name'])))
         self._save_peer_errors(errors)
         return result
 
@@ -582,7 +583,7 @@ class PeerNode(NearbyPairing):
                     peer_id = peer['peer_id']
                     shared = self._catalog(peer_id)
                 except (ValueError, OSError, KeyError, TypeError) as exc:
-                    errors.append((peer, f"{peer['name']}: {exc}"))
+                    errors.append((peer, wire.error_message(exc, peer['name'])))
                     continue
                 for item in shared:
                     dataset = item['dataset']
@@ -595,6 +596,6 @@ class PeerNode(NearbyPairing):
                         sent += outgoing
                         checked += 1
                     except (ValueError, RuntimeError, OSError, KeyError, TypeError, sqlite3.Error) as exc:
-                        errors.append((peer, f"{peer['name']} / {files[dataset]['name']}: {exc}"))
+                        errors.append((peer, f"{peer['name']} / {database_name(files[dataset]['name'])}: {wire.error_message(exc)}"))
             errors = self._save_peer_errors(errors, checked=True)
             return dict(received=received, sent=sent, checked=checked, errors=errors)

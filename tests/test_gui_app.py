@@ -130,12 +130,13 @@ class GuiIntegrationTests(IsolatedGuiTestCase):
 
 
     def test_defaults_new_vocabulary_and_dropdown_filtering(self):
-        self.assertEqual(self.app.form_vars["date"].get(), datetime.now().strftime("%Y-%m-%d"))
+        started = self.app.form_vars["date"].get()
+        self.assertEqual(datetime.fromisoformat(started).strftime("%Y-%m-%d %H:%M:%S"), started)
         self.assertEqual(self.app.form_vars["status"].get(), "Complete")
         self.enter(from_account="AmEx", to_account="Boat store", amount="12.34", category="Boat")
         rows = self.repo.list_flows()
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["date"], datetime.now().strftime("%Y-%m-%d"))
+        self.assertEqual(rows[0]["date"], started)
         self.assertEqual(set(rows[0]), {"flow_id", "date", "from_account", "to_account",
                                        "units", 'amount', "status", "name", "notes", "category", "tags"})
         self.assertEqual(rows[0]['amount'], '12.34')

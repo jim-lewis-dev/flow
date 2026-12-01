@@ -145,7 +145,9 @@ class LedgerInlineEditingTests(IsolatedGuiTestCase):
         self.assertIsNone(self.app.editing_id)
         self.assertEqual(self.app.ledger.selection(), ())
         self.assertEqual(self.app.form_title.cget("text"), "New Flow")
-        self.assertEqual(self.app.form_vars["date"].get(), datetime.now().strftime("%Y-%m-%d"))
+        date = self.app.form_vars["date"].get()
+        self.assertEqual(datetime.fromisoformat(date).strftime("%Y-%m-%d %H:%M:%S"), date)
+        self.assertEqual(date, self.app._cleared_flow[0])
         self.assertEqual(self.app.form_vars["status"].get(), "Complete")
         self.assertEqual(self.app.form_vars["category"].get(), "Uncategorized")
         for field in ("from_account", "to_account", "amount", "name", "tags"):

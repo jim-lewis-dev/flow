@@ -1,5 +1,6 @@
 """Exercise the real peer listener, its private catalog and offline relay behavior."""
 from contextlib import closing
+import errno
 import json
 from pathlib import Path
 import shutil
@@ -18,6 +19,39 @@ from flowledger import peer_wire
 from flowledger.core import Repository
 from flowledger.peer_network import PeerNode
 from discovery_test_support import isolate_discovery
+
+
+class PeerErrorMessagesTests(unittest.TestCase):
+    def test_connection_failures_have_actionable_messages(self):
+        refused = ConnectionRefusedError(errno.ECONNREFUSED, 'Connection refused')
+        self.assertEqual('Desktop unavailable. Open Flow on that device and try again.',
+                         peer_wire.error_message(refused, 'Desktop'))
+        self.assertEqual('Device unavailable. Open Flow on that device and try again.',
+                         peer_wire.error_message(refused))
+        cases = [
+            (TimeoutError('timed out'), 'did not respond'),
+            (socket.gaierror(socket.EAI_NONAME, 'Name or service not known'), 'Cannot find Desktop'),
+            (OSError(errno.EHOSTUNREACH, 'No route to host'), 'Desktop unreachable'),
+            (ConnectionResetError(errno.ECONNRESET, 'Connection reset'), 'Connection to Desktop was interrupted')
+        ]
+        for error, expected in cases:
+            with self.subTest(error=type(error).__name__):
+                text = peer_wire.error_message(error, 'Desktop')
+                self.assertIn(expected, text)
+                self.assertNotIn('[Errno', text)
+
+    def test_validation_and_local_file_errors_are_preserved(self):
+        errors = [
+            ValueError('Device certificate does not match the expected device.'),
+            peer_wire.Refused('Access refused. Pair these devices again.'),
+            ValueError('Update Flow on both devices to synchronize this file.'),
+            sqlite3.DatabaseError('database disk image is malformed'),
+            PermissionError(errno.EACCES, 'Permission denied', 'ledger.sqlite3')
+        ]
+        for error in errors:
+            with self.subTest(error=str(error)):
+                self.assertEqual(str(error), peer_wire.error_message(error))
+                self.assertEqual('Desktop: ' + str(error), peer_wire.error_message(error, 'Desktop'))
 
 
 @unittest.skipUnless(shutil.which("openssl"), "desktop test identities require OpenSSL")
@@ -99,6 +133,29 @@ class PeerNetworkTests(unittest.TestCase):
         a.unshare(other_dataset)
         self.assertEqual([], b.available())
         self.assertTrue(source.exists())
+
+    def test_unavailable_device_does_not_hide_other_files_and_recovers(self):
+        host, reader, other = self.node("Desktop"), self.node("Phone"), self.node("Laptop")
+        source, record = self.ledger("first.sqlite3")
+        second, _ = self.ledger("second.sqlite3")
+        first_id = host.share(source, "Water")
+        second_id = other.share(second, "Energy")
+        identity = self.connect(reader, host)
+        self.connect(other, reader)
+        target = self.root / "joined.sqlite3"
+        reader.join(first_id, identity, target)
+        host.port = host.status()["port"]
+        host.stop()
+        message = "Desktop unavailable. Open Flow on that device and try again."
+        self.assertEqual([second_id], [f["dataset"] for f in reader.available()])
+        self.assertEqual(message, reader.status()["error"])
+        self.assertEqual([message], reader.sync_once()["errors"])
+        with closing(Repository(target)) as repo:
+            self.assertEqual(record, repo.get_flow(record["flow_id"]))
+        host.start()
+        self.assertCountEqual([first_id, second_id], [f["dataset"] for f in reader.available()])
+        self.assertEqual("", reader.status()["error"])
+        self.assertEqual([], reader.sync_once()["errors"])
 
     def test_unsupported_history_cannot_be_exchanged_or_shared_again(self):
         from flowledger import peer_store

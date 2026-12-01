@@ -23,6 +23,7 @@ from flowledger.core import (
 from flowledger.flow_motion import flow_direction, grouped_events, pulse_radius, select_events
 from flowledger.graphing import graph_timeline
 from flowledger.history import SessionHistory
+from flowledger.filenames import database_name
 from flowledger.numeric_entry import evaluate_quantity
 from flowledger.units import format_display
 
@@ -85,6 +86,8 @@ class MobileStore:
 
     def open(self, name='flow', *, create=False):
         from .peers import key_path, file_key, file_label
+        if create and isinstance(name, str) and name.strip().lower().endswith('.sqlite3'):
+            name = database_name(name.strip())
         target = self.path(name) if create else key_path(self.root, name)
         if create and target.exists():
             raise ValueError('A file with that name already exists.')
@@ -247,7 +250,7 @@ class MobileStore:
         from flowledger import peer_store
         from .peers import file_key, shared_path
         external = self.dataset.startswith('document:')
-        label = self.dataset_name
+        label = database_name(self.dataset_name)
         node = self.peers.node()
         target = Path(self.repo.path)
         if external:

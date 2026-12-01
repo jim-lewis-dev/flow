@@ -88,6 +88,38 @@ class PeerDesktopTests(IsolatedGuiTestCase):
         self.assertTrue(self.peer.share_button.instate(["disabled"]))
         self.assertTrue(self.peer.near_button.instate(["disabled"]))
 
+    def test_display_names_preserve_registered_file_paths_and_share_input(self):
+        self.launch()
+        self.controller.show()
+        self.until(lambda: self.peer.pending is None)
+        original = self.repo.path
+        local_id = 'local-file'
+        remote_id = 'remote-file'
+        self.peer.dataset = local_id
+        self.peer.state['files'] = [dict(dataset=local_id, name='Water.sqlite3', path=original)]
+        self.peer.remote = [dict(dataset=remote_id, name='energy.reserve.SQLITE3',
+                                 peer_name='Other device', peer_id='other')]
+        self.peer.render()
+        self.controller._display_status()
+        self.assertEqual(self.peer.tree.item(local_id, 'values')[0], 'Water')
+        self.assertEqual(self.peer.tree.item(remote_id, 'values')[0], 'energy.reserve')
+        self.assertEqual(self.app.file_context.get(), 'Shared | Water')
+        self.assertNotIn('.sqlite3', self.peer.file_label.get())
+        self.assertEqual(self.peer._file_rows[local_id][2], original)
+        self.assertEqual(self.repo.path, original)
+        self.peer.tree.selection_set(local_id)
+        with patch('flowledger.peer_ui.open_copy') as opened:
+            self.peer._open_selected()
+            opened.assert_not_called()
+            self.assertEqual(self.peer.notice.get(), 'This file is already open in this window.')
+        self.peer.state['files'] = []
+        self.peer.dataset = ''
+        self.peer.shared_name.set('Water.sqlite3')
+        with patch.object(self.peer, '_submit') as submit:
+            self.peer._share()
+            submit.assert_called_once_with('share', original, 'Water')
+        self.assertTrue(Path(original).is_file())
+
     @unittest.skipUnless(shutil.which("openssl"), "Desktop device identities require OpenSSL")
     def test_pair_and_join_opens_a_different_file_and_reopens_it_offline(self):
         from flowledger import peer_store

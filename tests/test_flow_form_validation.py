@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 from tkinter import ttk
 import unittest
+from unittest.mock import patch
 from gui_test_support import IsolatedGuiTestCase
 
 from flowledger.core import Repository
@@ -28,6 +29,9 @@ class FlowFormValidationTests(IsolatedGuiTestCase):
 
         self.app_class = CheckedApp
         self.app = None
+        clock = patch.object(FlowApp, "_now", return_value="2026-12-01 09:08:07")
+        self.now = clock.start()
+        self.addCleanup(clock.stop)
 
     def open_app(self):
         self.app = self.app_class(self.repo)
@@ -117,7 +121,7 @@ class FlowFormValidationTests(IsolatedGuiTestCase):
 
     def test_missing_hint_punctuation_and_button_follow_current_fields(self):
         self.open_app()
-        self.assertEqual(self.app.form_vars["date"].get(), datetime.now().strftime("%Y-%m-%d"))
+        self.assertEqual(self.app.form_vars["date"].get(), "2026-12-01 09:08:07")
         self.assertEqual(self.app.form_vars["units"].get(), "USD")
         self.assert_hint("To, From, and Amount required")
         style = ttk.Style(self.app)
@@ -140,6 +144,54 @@ class FlowFormValidationTests(IsolatedGuiTestCase):
         self.fill(units="kg", date="2026-10-27")
         self.assert_hint("To required")
         self.assertEqual(self.repo.list_flows(), [])
+
+    def test_current_time_defaults_survive_draft_navigation_and_undo(self):
+        self.open_app()
+        initial = self.app._flow_snapshot()
+        self.assertEqual(initial[0], "2026-12-01 09:08:07")
+        self.now.return_value = "2026-12-01 09:09:08"
+        self.fill(name="Unfinished flow")
+        draft = self.app._flow_snapshot()
+        self.app.show_view("accounts")
+        self.app.show_view("flows")
+        self.pump()
+        self.assertEqual(self.app._flow_snapshot(), draft)
+
+        self.now.return_value = "2026-12-01 09:10:09"
+        self.app.new_flow_button.invoke()
+        self.pump()
+        cleared = self.app._flow_snapshot()
+        self.assertEqual(cleared[0], "2026-12-01 09:10:09")
+        self.assertIn("disabled", self.app.new_flow_button.state())
+        self.app.undo()
+        self.pump()
+        self.assertEqual(self.app._flow_snapshot(), draft)
+        self.assertNotIn("disabled", self.app.new_flow_button.state())
+        self.app.undo()
+        self.pump()
+        self.assertEqual(self.app._flow_snapshot(), initial)
+        self.assertIn("disabled", self.app.new_flow_button.state())
+        self.app.redo()
+        self.app.redo()
+        self.pump()
+        self.assertEqual(self.app._flow_snapshot(), cleared)
+        self.assertIn("disabled", self.app.new_flow_button.state())
+
+        self.fill(from_account="Store", to_account="Workshop", amount="2")
+        self.now.return_value = "2026-12-01 09:11:10"
+        self.app.save_button.invoke()
+        self.pump()
+        flow = self.repo.list_flows()[0]
+        self.assertEqual(flow["date"], "2026-12-01 09:10:09")
+        self.assertEqual(self.app.form_vars["date"].get(), "2026-12-01 09:11:10")
+        self.assertIn("disabled", self.app.new_flow_button.state())
+        self.assertIn("disabled", self.app.save_button.state())
+        self.assertEqual(self.app.ledger.selection(), ())
+        self.app._load_form(flow)
+        self.assertEqual(self.app.form_vars["date"].get(), flow["date"])
+        self.app._load_form(flow, repeat=True)
+        self.assertEqual(self.app.form_vars["date"].get(), flow["date"])
+        self.assertEqual(len(self.repo.list_flows()), 1)
 
     def test_clear_is_reversible_and_self_flow_add_keeps_existing_edit_mode(self):
         self.open_app()

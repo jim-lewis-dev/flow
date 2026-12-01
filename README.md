@@ -34,7 +34,7 @@ Reopen Flow afterward. Your data files and device pairings stay in place.
 
 ### Android preview
 
-The [Android preview](https://github.com/jim-lewis-dev/flow/releases/tag/android-0.5.2-preview) provides flows, balances, graphs, and the account map on a phone. It uses the same data engine and pairs directly with desktop Flow or another phone. See [phone screenshots and installation instructions](android/README.md).
+The [Android preview](https://github.com/jim-lewis-dev/flow/releases) provides flows, balances, graphs, and the account map on a phone. It uses the same data engine and pairs directly with desktop Flow or another phone. See [phone screenshots and installation instructions](android/README.md).
 
 ## The model
 
@@ -68,7 +68,7 @@ Zero amounts can keep dated notes; negative amounts reverse the transfer's effec
 
 ## Working with flows
 
-Fill the top form, then choose **Add Flow**. The hint lists missing required fields. Date defaults to today; time is optional. **Clear Flow** resets the form and selection. Drafts survive tab switches.
+Fill the top form, then choose **Add Flow**. The hint lists missing required fields. A fresh form defaults to the current local date and time, including seconds; date-only entries still work. **Clear Flow** resets the form and selection. Drafts survive tab switches.
 
 Select a row or double-click a cell to edit. Valid changes save as you finish each field; sorting waits until you leave the row.
 
@@ -149,6 +149,8 @@ flow /path/to/travel.sqlite3
 ```
 
 `flow money` looks for `money.sqlite3` locally, then in `~/.local/share/flowledger`, creating it there if needed. Explicit paths are used directly. Without a name, Flow opens `flow.sqlite3` in that default directory.
+
+The app displays database names without their file extension. Existing files keep their names and locations on disk.
 
 Close Flow before copying a standalone database to another computer. The file carries records, starting balances, audit history, and map positions.
 

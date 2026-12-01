@@ -112,7 +112,9 @@ class GuiEditingStateTests(IsolatedGuiTestCase):
         self.assertEqual(self.app.save_button.cget("text"), "Add Flow")
         for key in ("from_account", "to_account", "amount", "name", "tags"):
             self.assertEqual(self.app.form_vars[key].get(), "", key)
-        self.assertEqual(self.app.form_vars["date"].get(), datetime.now().strftime("%Y-%m-%d"))
+        date = self.app.form_vars["date"].get()
+        self.assertEqual(datetime.fromisoformat(date).strftime("%Y-%m-%d %H:%M:%S"), date)
+        self.assertEqual(date, self.app._cleared_flow[0])
         self.assertEqual(self.app.form_vars["category"].get(), "Uncategorized")
         self.assertEqual(self.app.form_vars["status"].get(), status)
         self.assertEqual(self.app.notes_text.get("1.0", "end-1c"), "")

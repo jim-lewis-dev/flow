@@ -13,8 +13,7 @@ Start with the camp example to explore the controls without using your own recor
 
 ## Install on Android
 
-Download the [signed APK](https://github.com/jim-lewis-dev/flow/releases/download/android-0.5.2-preview/flow-android-preview-0.5.2-build20.apk)
-from the [Android preview release](https://github.com/jim-lewis-dev/flow/releases/tag/android-0.5.2-preview).
+Download the signed APK from the newest [Android preview release](https://github.com/jim-lewis-dev/flow/releases).
 This build is for ARM64 phones running Android 8 or newer; it has been tested
 on the Samsung Galaxy S24 family.
 
@@ -40,6 +39,7 @@ Camp on a Samsung Galaxy S24 Plus:
 
 **Files** shows the current filename and location. Flow remembers the last file
 and reopens it next time.
+Names appear without their database extension; the underlying files keep it.
 
 - **Create:** enter a name such as `calories` to create `calories.sqlite3` in
   Flow's private phone folder. It stays on your phone unless you transfer it.
@@ -136,7 +136,8 @@ for firewall ports and offline behavior.
 - **Choices:** tap Name, From, To, Units, Category, or Tags to see current
   choices. Type to filter, tap a choice, or enter a new value. Choices follow
   the open file and refresh after edits, undo, and synchronization.
-- **Dates:** type a year-first date or use the calendar beside it. Missing
+- **Dates:** a new form starts with the current local date and time through
+  seconds. Type a year-first date or use the calendar beside it. Missing
   month/day default to 1; missing minutes/seconds default to 00. For example,
   `2026-11 9` becomes `2026-11-01 09:00:00`. Leading zeros are optional.
   Formatting happens when you leave or commit the field. Date-only entries
@@ -145,7 +146,8 @@ for firewall ports and offline behavior.
   becomes available when the required fields are filled. An unadded draft survives closing the form
   and switching tabs during the session.
 - **Duplicate / Delete:** available inside an existing record. Duplication
-  preserves every field, including date, and assigns a fresh flow ID.
+  preserves every field, including date, and assigns a fresh flow ID. The
+  footer confirms "Duplicate created."; subsequent edits affect the copy.
 - **Undo / Redo:** the two arrows at the top reverse saved record and starting
   balance changes, plus account moves in Experimental, during the running session.
   Filters and drafts are not in

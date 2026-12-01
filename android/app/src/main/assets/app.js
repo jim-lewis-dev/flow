@@ -11,7 +11,7 @@ const required=[['date','Date'],['to_account','To'],['from_account','From'],['am
 const filterDefs=[['from_account','From','accounts'],['to_account','To','accounts'],['units','Units','units'],['status','Status','statuses'],['category','Categories','categories'],['tags','Tags','tags']];
 const filters=Object.fromEntries(filterDefs.map(([k])=>[k,new Set()]));
 let state=null, page='flows', editing=null, draft=null, formTail=Promise.resolve(true), submitted='', pickerConfig=null, anchorRecord=null, adding=false, formGeneration=0, fileBusy=false;
-let editorBase=null, anchorBase=null, flowRevision=null, anchorRevision=null;
+let editorBase=null, anchorBase=null, flowRevision=null, anchorRevision=null, draftDefaults=null;
 // Refresh tokens only for values the form actually redisplayed. A pending
 // amount still belongs to its original unit, even if the network refreshed.
 function advanceRevision(previous,next,shown,all=false){
@@ -28,7 +28,10 @@ const writeActions=new Set(['add_flow','update_flow','copy_flow','delete_flow','
 let graphPairs=[], graphInitialized=false, rangeEdited=false, graphGeneration=0, graphData=null, zoom={lo:0,hi:1};
 const pending=new Map(), session=String(Date.now())+'-'+Math.random(); let sequence=0, noticeTimer;
 const localNow=()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`; };
-const blank=()=>({date:localNow().slice(0,10),name:'',from_account:'',to_account:'',amount:'',units:'USD',status:'Complete',category:'Uncategorized',tags:[],notes:''});
+const blank=()=>({date:localNow(),name:'',from_account:'',to_account:'',amount:'',units:'USD',status:'Complete',category:'Uncategorized',tags:[],notes:''});
+function newDraft(){draftDefaults=blank();return {...draftDefaults,tags:[]};}
+function draftChanged(data){const defaults=draftDefaults||blank();return fields.some(f=>JSON.stringify(data[f])!==JSON.stringify(defaults[f]));}
+const fileLabel=name=>String(name||'').replace(/\.(sqlite3|sqlite|db)$/i,'');
 
 window.flowResponse=(id,response)=>{ const p=pending.get(id); if(!p){if(response.ok&&response.result?.state)accept(response.result);else if(!response.ok)notice(response.error,true);return;} pending.delete(id); if(response.ok)p.resolve(response.result);else p.reject(new Error(response.error||'The operation could not be completed.')); };
 function api(action,args={}) {
@@ -173,8 +176,8 @@ const flowChoices=(()=>{
 function hint(data){const missing=required.filter(([k])=>!String(data[k]??'').trim()).map(([,n])=>n);return missing.length===0?'':(missing.length===1?missing[0]:missing.length===2?missing.join(' and '):missing.slice(0,-1).join(', ')+', and '+missing.at(-1))+' required';}
 
 function render(){
-  $('dataset').textContent=(state.dataset_name||state.dataset||'No file open').replace(/\.sqlite3$/,'');
-  $('dataset').title=state.file_location||'On this phone';
+  $('dataset').textContent=fileLabel(state.dataset_name||state.dataset||'No file open');
+  $('dataset').title=fileLabel(state.file_location||'On this phone');
   $('storage-warning').hidden=!state.storage_warning;
   $('storage-message').textContent=state.storage_warning||'';
   $('retry-save').hidden=!state.file_pending;
@@ -222,18 +225,18 @@ function renderAccounts(){
 }
 function renderFiles(){
   renderPeerFile();
-  $('file-name').textContent=state.dataset_name||state.dataset||'No file open';
-  $('file-location').textContent=state.dataset?(state.file_location||'On this phone - Flow files'):'Open, create, or join a file.';
+  $('file-name').textContent=fileLabel(state.dataset_name||state.dataset||'No file open');
+  $('file-location').textContent=state.dataset?fileLabel(state.file_location||'On this phone - Flow files'):'Open, create, or join a file.';
   const files=state.files||state.local_files||state.datasets.map(name=>({key:name,name,location:'On this phone'}));
   files.sort((a,b)=>a.name.localeCompare(b.name)||a.location.localeCompare(b.location));
   $('dataset-list').replaceChildren(...files.map(file=>{
     const active=file.key===state.dataset,row=el('div','dataset-row'),b=el('button','dataset-item'+(active?' active':'')),label=el('span','file-label');
-    label.append(el('span','',file.name),el('small','muted',file.location));b.append(label,el('span','',active?'Open':'>'));
+    label.append(el('span','',fileLabel(file.name)),el('small','muted',fileLabel(file.location)));b.append(label,el('span','',active?'Open':'>'));
     b.disabled=fileBusy;b.onclick=()=>switchDataset(file.key.startsWith('document:')?'open_document':'open_dataset',file.key.startsWith('document:')?{key:file.key}:{name:file.key}).catch(()=>{});row.append(b);
     if(!file.key.startsWith('document:')&&!(state.device?.files||[]).some(f=>f.key===file.key)){
       const remove=el('button','text-button danger delete-dataset','Delete');
-      remove.setAttribute('aria-label','Delete '+file.name);remove.disabled=fileBusy;
-      remove.onclick=()=>{deletingFile=file;setError('delete-file-error','');$('delete-file-message').textContent=`Delete ${file.name} from this phone? Other devices keep only edits they already received. This cannot be undone.`;$('delete-file-confirm').showModal();};
+      remove.setAttribute('aria-label','Delete '+fileLabel(file.name));remove.disabled=fileBusy;
+      remove.onclick=()=>{deletingFile=file;setError('delete-file-error','');$('delete-file-message').textContent=`Delete ${fileLabel(file.name)} from this phone? Other devices keep only edits they already received. This cannot be undone.`;$('delete-file-confirm').showModal();};
       row.append(remove);
     }
     return row;
@@ -242,15 +245,15 @@ function renderFiles(){
   fileControls();
 }
 async function switchDataset(action,args={}){return fileAction(action,args);}
-function resetView(){editorBase=null;anchorBase=null;queuedFlowFields.clear();queuedAnchorFields.clear();experimental.reset();formGeneration++;draft=null;editing=null;submitted='';$('search').value='';Object.values(filters).forEach(s=>s.clear());graphPairs=[];graphInitialized=false;rangeEdited=false;$('graph-combined').checked=false;zoom={lo:0,hi:1};}
+function resetView(){editorBase=null;anchorBase=null;queuedFlowFields.clear();queuedAnchorFields.clear();experimental.reset();formGeneration++;draft=null;draftDefaults=null;editing=null;submitted='';$('search').value='';Object.values(filters).forEach(s=>s.clear());graphPairs=[];graphInitialized=false;rangeEdited=false;$('graph-combined').checked=false;zoom={lo:0,hi:1};}
 function navigate(next){if(state&&!state.dataset)next='files';if(next!=='files')nearbyStop();page=next;document.querySelectorAll('.page').forEach(n=>n.classList.toggle('active',n.id===page));document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('active',n.dataset.page===page));window.scrollTo(0,0);if(page==='graphs')loadGraph();experimental.setActive(page==='experimental');}
 document.querySelectorAll('[data-page]').forEach(n=>n.onclick=()=>navigate(n.dataset.page));
 
 function formData(){const d=Object.fromEntries(fields.map(f=>[f,$('f-'+f).value]));d.tags=d.tags.split(',').map(s=>s.trim()).filter(Boolean);if(editing)d.flow_id=editing;return d;}
-function updateHint(){const data=formData(),defaults=blank();const changed=fields.some(f=>JSON.stringify(data[f])!==JSON.stringify(defaults[f]));$('clear-flow').disabled=adding||(!editing&&!changed);const missing=hint(data);$('required-hint').textContent=editing?'Edits save automatically.':missing||'Ready to add';$('flow-buttons').hidden=!!editing;$('add-flow').disabled=adding||!!editing||!!missing;$('existing-actions').hidden=!editing;}
+function updateHint(){const data=formData();$('clear-flow').disabled=adding||(!editing&&!draftChanged(data));const missing=hint(data);$('required-hint').textContent=editing?'Edits save automatically.':missing||'Ready to add';$('flow-buttons').hidden=!!editing;$('add-flow').disabled=adding||!!editing||!!missing;$('existing-actions').hidden=!editing;}
 function fillForm(data){flowChoices.close();for(const f of fields)$('f-'+f).value=f==='tags'?data.tags.join(', '):data[f]??'';$('f-calendar').value=data.date.slice(0,10);updateHint();}
-function openEditor(record=null){if(!state?.dataset)return;formGeneration++;editing=record?.flow_id||null;editorBase=record?plain(record):null;flowRevision=record?.edit_revision||null;queuedFlowFields.clear();const data=record?plain(record):(draft||blank());fillForm(data);submitted=editing?JSON.stringify(data):'';$('editor-title').textContent=editing?'Edit Flow':'Add Flow';setError('form-error','');$('editor').showModal();$('editor').querySelector('.sheet-body').scrollTop=0;}
-function stash(){if(!editing)draft=formData();updateHint();}
+function openEditor(record=null){if(!state?.dataset)return;formGeneration++;editing=record?.flow_id||null;editorBase=record?plain(record):null;flowRevision=record?.edit_revision||null;queuedFlowFields.clear();const data=record?plain(record):(draft||newDraft());fillForm(data);submitted=editing?JSON.stringify(data):'';$('editor-title').textContent=editing?'Edit Flow':'Add Flow';setError('form-error','');$('editor').showModal();$('editor').querySelector('.sheet-body').scrollTop=0;}
+function stash(){if(!editing){const data=formData();draft=draftChanged(data)?data:null;}updateHint();}
 function commitField(field=null){
   if(!editing){stash();
     if(!['date','amount'].includes(field)||!$('f-'+field).value.trim())return Promise.resolve(true);
@@ -300,10 +303,10 @@ async function closeEditor(){flowChoices.close();if(await commitField())$('edito
 bind('editor-close','click',closeEditor);
 $('editor').addEventListener('cancel',event=>{event.preventDefault();closeEditor();});
 connectCalendar('f-date','f-calendar');
-bind('clear-flow','click',async()=>{await formTail;formGeneration++;editing=null;editorBase=null;queuedFlowFields.clear();draft=blank();submitted='';fillForm(draft);$('editor-title').textContent='Add Flow';setError('form-error','');});
+bind('clear-flow','click',async()=>{await formTail;formGeneration++;editing=null;editorBase=null;queuedFlowFields.clear();draft=null;submitted='';fillForm(newDraft());$('editor-title').textContent='Add Flow';setError('form-error','');});
 bind('add-open','click',()=>openEditor());
-bind('add-flow','click',async()=>{if(adding)return;const data=formData();adding=true;updateHint();try{accept(await api('add_flow',{flow:data}));formGeneration++;draft=null;fillForm(blank());$('editor').close();notice('Flow added.');}catch(e){setError('form-error',e.message);}finally{adding=false;updateHint();}});
-bind('copy-flow','click',async()=>{if(!await commitField())return;const r=await act('copy_flow',{flow_id:editing});editing=r.record.flow_id;editorBase=plain(r.record);flowRevision=r.state.flows.find(f=>f.flow_id===editing)?.edit_revision||null;queuedFlowFields.clear();submitted=JSON.stringify(plain(r.record));fillForm(r.record);notice('Copy created. Edits apply to this copy.');});
+bind('add-flow','click',async()=>{if(adding)return;const data=formData();adding=true;updateHint();try{accept(await api('add_flow',{flow:data}));formGeneration++;draft=null;fillForm(newDraft());$('editor').close();notice('Flow added.');}catch(e){setError('form-error',e.message);}finally{adding=false;updateHint();}});
+bind('copy-flow','click',async()=>{if(!await commitField())return;const r=await act('copy_flow',{flow_id:editing});editing=r.record.flow_id;editorBase=plain(r.record);flowRevision=r.state.flows.find(f=>f.flow_id===editing)?.edit_revision||null;queuedFlowFields.clear();submitted=JSON.stringify(plain(r.record));fillForm(r.record);$('required-hint').textContent='Duplicate created.';});
 bind('delete-flow','click',async()=>{await formTail;await act('delete_flow',{flow_id:editing,revision:flowRevision});editing=null;submitted='';$('editor').close();notice('Flow deleted. Undo is available.');});
 
 function openPicker(title,values,selection,onChange,allowAll=false){pickerConfig={title,values,selection,onChange,allowAll};$('picker-title').textContent=title;$('picker-search').value='';renderPicker();$('picker').showModal();}
@@ -371,7 +374,7 @@ bind('camp','click',async()=>{await switchDataset('camp');navigate('flows');});
 function fileControls(){peerControls();for(const id of ['open-file','new-dataset','camp','delete-file-yes','delete-file-no'])$(id).disabled=fileBusy;$('save-as').disabled=fileBusy||!state?.dataset;document.querySelectorAll('.dataset-item,.delete-dataset').forEach(n=>n.disabled=fileBusy);}
 async function fileAction(action,args={}){
   if(fileBusy)return {canceled:true};fileBusy=true;fileControls();
-  try{await formTail;await anchorTail;const r=await api(action,args);if(r.state){if(action!=='delete_dataset'||r.state.dataset!==state?.dataset)resetView();accept(r);notice(action==='delete_dataset'?'File deleted from this phone.':`Opened ${state.dataset_name||state.dataset}`);}return r;}
+  try{await formTail;await anchorTail;const r=await api(action,args);if(r.state){if(action!=='delete_dataset'||r.state.dataset!==state?.dataset)resetView();accept(r);notice(action==='delete_dataset'?'File deleted from this phone.':`Opened ${fileLabel(state.dataset_name||state.dataset)}`);}return r;}
   catch(e){notice(e.message,true);throw e;}finally{fileBusy=false;fileControls();}
 }
 bind('delete-file-no','click',()=>{$('delete-file-confirm').close();deletingFile=null;});
@@ -472,7 +475,7 @@ function renderPeerDevice(){
 function renderPeerFile(){
   const doc=state.dataset?.startsWith('document:'), shared=deviceFile(), replica=state.peer_file||{};
   $('peer-copy').hidden=!doc;
-  $('peer-file-state').textContent=!state.dataset?'Open a local file to share it.':shared?'Shared with your paired devices: '+shared.name:
+  $('peer-file-state').textContent=!state.dataset?'Open a local file to share it.':shared?'Shared with your paired devices: '+fileLabel(shared.name):
     doc&&replica.dataset?'Document copy of a shared file. Reopen the registered phone file to exchange changes.':replica.dataset?'Sharing is stopped on this phone. Local edits are saved.':'Only on this device until you share it.';
   renderPeerDevice();
 }
@@ -482,7 +485,7 @@ function renderPeerCatalog(){
   if(!peerCatalog.length){box.append(el('p','small muted','No shared files found. Make sure a paired device has Flow open and has shared a file.'));return;}
   for(const f of peerCatalog){
     const local=(state.device?.files||[]).find(v=>v.dataset===f.dataset),row=el('div','peer-file');
-    row.append(el('strong','',f.name),el('small','muted',(f.peer_name||'Paired device')+' | '+f.dataset.replaceAll('-','').slice(0,10)));
+    row.append(el('strong','',fileLabel(f.name)),el('small','muted',(f.peer_name||'Paired device')+' | '+f.dataset.replaceAll('-','').slice(0,10)));
     if(local){row.append(el('p','small muted','Already shared on this phone.'));}
     else{
       const join=el('button','outline peer-join','Join file');row.append(join);

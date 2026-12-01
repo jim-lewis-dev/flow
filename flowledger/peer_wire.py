@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import array
 import contextlib
+import errno
 import fcntl
 import hashlib
 import hmac
@@ -29,6 +30,28 @@ IO_TIMEOUT = 30
 
 class Refused(ValueError):
     """A public protocol error with no private paths, input values or credentials."""
+
+
+def error_message(error, device=None):
+    """Explain transport failures without masking file, identity or protocol errors."""
+    label = device or 'Device'
+    code = error.errno if isinstance(error, OSError) else None
+    if isinstance(error, ConnectionRefusedError) or code == errno.ECONNREFUSED:
+        return f'{label} unavailable. Open Flow on that device and try again.'
+    if isinstance(error, TimeoutError) or code == errno.ETIMEDOUT:
+        return (f'{label} did not respond. Keep Flow open on both devices and check '
+                'the local network, VPN, and firewall settings.')
+    if isinstance(error, socket.gaierror):
+        return (f'Cannot find {device or "that address"} on the network. '
+                'Check the address and your network connection.')
+    if code in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN, errno.EHOSTDOWN):
+        return (f'{label} unreachable. Check that both devices are on the same network '
+                'and that the VPN or firewall allows Flow.')
+    if code in (errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE):
+        return (f'Connection to {device or "the other device"} was interrupted. '
+                'Keep Flow open on both devices and try again.')
+    message = str(error)
+    return f'{device}: {message}' if device else message
 
 
 def pin(cert):

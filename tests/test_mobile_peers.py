@@ -62,6 +62,8 @@ class MobilePeerTests(unittest.TestCase):
         self.pair(a, b)
         catalog=b.dispatch('peer_catalog',{})['catalog']
         item=next(i for i in catalog if i['dataset']==dataset)
+        self.assertEqual(item['name'], 'flow')
+        self.assertEqual(a.dataset, 'flow.sqlite3')
         local=self.flow(b,'My private entry')
         b.dispatch('peer_join',dict(item,name='flow'))
         shared_key=b.dataset
