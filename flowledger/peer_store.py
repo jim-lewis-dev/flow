@@ -89,7 +89,7 @@ def _validate_seed(value):
     if not isinstance(value, dict) or set(value) != required or type(value['protocol']) is not int:
         raise ValueError('Invalid peer file snapshot.')
     if value['protocol'] != PROTOCOL:
-        raise ValueError('Update Flow on every device before sharing this file.')
+        raise ValueError('Update flow on every device before sharing this file.')
     _uuid(value['dataset'])
     _name(value['name'])
     rows, order = value['snapshot'], value['order']
@@ -112,10 +112,10 @@ def _write_guards(repo):
             repo.conn.execute(f'DROP TRIGGER IF EXISTS peer_guard_{table}_{operation.lower()}')
             repo.conn.execute(f'CREATE TRIGGER peer_guard_{table}_{operation.lower()} BEFORE {operation} ON {table} '
                               "WHEN flow_peer_write_allowed()<>3 BEGIN "
-                              "SELECT RAISE(ABORT,'Update Flow before editing this shared file.'); END")
+                              "SELECT RAISE(ABORT,'Update flow before editing this shared file.'); END")
     repo.conn.execute('CREATE TRIGGER IF NOT EXISTS peer_guard_events_insert BEFORE INSERT ON peer_events '
                       'WHEN flow_peer_event_write_allowed(NEW.payload)<>1 BEGIN '
-                      "SELECT RAISE(ABORT,'Update Flow before editing this shared file.'); END")
+                      "SELECT RAISE(ABORT,'Update flow before editing this shared file.'); END")
 
 
 def _initialize(repo, value):

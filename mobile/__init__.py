@@ -1,1 +1,1 @@
-"""Android adapter around the unchanged desktop Flow data engine."""
+"""Android adapter around the unchanged desktop flow data engine."""

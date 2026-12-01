@@ -1,3 +1,3 @@
-"""Flow: exact resource transfers between named accounts."""
+"""flow: exact resource transfers between named accounts."""
 
-__version__ = "0.8.8"
+__version__ = "0.8.9"

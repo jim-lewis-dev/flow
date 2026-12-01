@@ -24,9 +24,11 @@ from discovery_test_support import isolate_discovery
 class PeerErrorMessagesTests(unittest.TestCase):
     def test_connection_failures_have_actionable_messages(self):
         refused = ConnectionRefusedError(errno.ECONNREFUSED, 'Connection refused')
-        self.assertEqual('Desktop is offline. Open Flow on Desktop to share.',
+        self.assertEqual('Open flow on Desktop to share.',
                          peer_wire.error_message(refused, 'Desktop'))
-        self.assertEqual('Device is offline. Open Flow on that device to share.',
+        self.assertEqual('Open flow on Desktop to share.',
+                         peer_wire.error_message(refused, 'Desktop', filename='Water'))
+        self.assertEqual('Open flow on that device to share.',
                          peer_wire.error_message(refused))
         cases = [
             (TimeoutError('timed out'), 'no response'),
@@ -44,7 +46,7 @@ class PeerErrorMessagesTests(unittest.TestCase):
         errors = [
             ValueError('Device certificate does not match the expected device.'),
             peer_wire.Refused('Access refused. Pair these devices again.'),
-            ValueError('Update Flow on both devices to synchronize this file.'),
+            ValueError('Update flow on both devices to synchronize this file.'),
             sqlite3.DatabaseError('database disk image is malformed'),
             PermissionError(errno.EACCES, 'Permission denied', 'ledger.sqlite3')
         ]
@@ -52,6 +54,8 @@ class PeerErrorMessagesTests(unittest.TestCase):
             with self.subTest(error=str(error)):
                 self.assertEqual(str(error), peer_wire.error_message(error))
                 self.assertEqual('Desktop: ' + str(error), peer_wire.error_message(error, 'Desktop'))
+                self.assertEqual('Desktop / Water: ' + str(error),
+                                 peer_wire.error_message(error, 'Desktop', filename='Water'))
 
 
 @unittest.skipUnless(shutil.which("openssl"), "desktop test identities require OpenSSL")
@@ -146,23 +150,26 @@ class PeerNetworkTests(unittest.TestCase):
         reader.join(first_id, identity, target)
         host.port = host.status()["port"]
         host.stop()
-        message = "Desktop is offline. Open Flow on Desktop to share."
+        message = "Open flow on Desktop to share."
         self.assertEqual([second_id], [f["dataset"] for f in reader.available()])
         self.assertEqual(message, reader.status()["error"])
+        self.assertEqual({identity: message}, reader.status()["peer_errors"])
         self.assertEqual([message], reader.sync_once()["errors"])
         with closing(Repository(target)) as repo:
             self.assertEqual(record, repo.get_flow(record["flow_id"]))
         host.start()
         self.assertCountEqual([first_id, second_id], [f["dataset"] for f in reader.available()])
         self.assertEqual("", reader.status()["error"])
+        self.assertEqual({}, reader.status()["peer_errors"])
         self.assertEqual([], reader.sync_once()["errors"])
         host.stop()
         other.stop()
         self.assertEqual([], reader.available())
-        self.assertEqual([message, "Laptop is offline. Open Flow on Laptop to share."],
+        self.assertEqual([message, "Open flow on Laptop to share."],
                          reader.status()["error"].splitlines())
         reader.forget(other.status()["peer_id"])
         self.assertEqual(message, reader.status()["error"])
+        self.assertEqual({identity: message}, reader.status()["peer_errors"])
 
     def test_unsupported_history_cannot_be_exchanged_or_shared_again(self):
         from flowledger import peer_store
@@ -337,7 +344,7 @@ class PeerNetworkTests(unittest.TestCase):
                         if protocol is not None:
                             header["protocol"] = protocol
                         body = outgoing if operation == "push" else [] if operation == "pull" else None
-                        with self.assertRaisesRegex(ValueError, "Update Flow on both devices"):
+                        with self.assertRaisesRegex(ValueError, "Update flow on both devices"):
                             peer_wire.call(a.status()["address"], identity, header, body)
             opened.assert_not_called()
         self.assertEqual(original, source.read_bytes())
@@ -396,20 +403,20 @@ class PeerNetworkTests(unittest.TestCase):
                 with self.subTest(operation=operation):
                     completed.clear()
                     body = outgoing if operation == "push" else [] if operation == "pull" else None
-                    with self.assertRaisesRegex(ValueError, "Update Flow on both devices"):
+                    with self.assertRaisesRegex(ValueError, "Update flow on both devices"):
                         b._remote(identity, operation, dataset=dataset, baseline=baseline, body=body)
                     if body is not None:
                         self.assertTrue(completed.wait(2))
             unchanged = True
-            with self.assertRaisesRegex(ValueError, "Update Flow on both devices"):
+            with self.assertRaisesRegex(ValueError, "Update flow on both devices"):
                 b._remote(identity, "pull", dataset=dataset, baseline=baseline, body=[])
             destination = self.root / "not-installed.sqlite3"
             # Refuse an old seed before creating any staged or final file.
-            with self.assertRaisesRegex(ValueError, "Update Flow on both devices"):
+            with self.assertRaisesRegex(ValueError, "Update flow on both devices"):
                 b.join("another-dataset", identity, destination)
             self.assertFalse(destination.exists())
             self.assertEqual([], b.available())
-            self.assertIn("Update Flow on both devices", b.status()["error"])
+            self.assertIn("Update flow on both devices", b.status()["error"])
         self.assertTrue(headers)
         self.assertTrue(all(h["protocol"] == peer_store.PROTOCOL for h in headers))
         self.assertEqual([], bodies)

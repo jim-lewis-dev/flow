@@ -227,10 +227,10 @@ function renderFiles(){
   renderPeerFile();
   const choosing=!state.dataset;
   document.body.classList.toggle('file-picker',choosing);
-  $('files-heading').textContent=choosing?'Open Flow':'Files';
+  $('files-heading').textContent=choosing?'Open flow':'Files';
   $('file-picker-hint').hidden=!choosing;
   $('file-name').textContent=fileLabel(state.dataset_name||state.dataset||'No file open');
-  $('file-location').textContent=state.dataset?fileLabel(state.file_location||'On this phone - Flow files'):'Open, create, or join a file.';
+  $('file-location').textContent=state.dataset?fileLabel(state.file_location||'On this phone - flow files'):'Open, create, or join a file.';
   const files=(state.files||state.local_files||state.datasets.map(name=>({key:name,name,location:'On this phone'}))).map(file=>{
     const shared=(state.device?.files||[]).find(f=>f.key===file.key);
     return {...file,name:shared?.name||file.name,shared:!!shared};
@@ -462,16 +462,17 @@ function peerControls(){
   document.querySelectorAll('.peer-join,.peer-forget').forEach(n=>n.disabled=fileBusy||peerBusy);
 }
 function renderPeerDevice(){
-  const s=state?.device||{}, count=s.peers?.length||0;
+  const s=state?.device||{}, count=s.peers?.length||0, errors=s.peer_errors||{};
   $('peer-status').textContent=s.error||s.discovery_error||(!s.enabled?'Pairing is optional. Other devices cannot see unshared files.':
-    (s.running?'Sharing is active while Flow is open.':'Sharing is paused.')+' '+count+' paired device'+(count===1?'':'s')+'.');
+    (s.running?'Sharing is active while flow is open.':'Sharing is paused.')+' '+count+' paired device'+(count===1?'':'s')+'.');
   $('peer-devices-label').hidden=!count;
-  const devices=JSON.stringify((s.peers||[]).map(p=>[p.peer_id,p.name,p.address]));
+  const devices=JSON.stringify((s.peers||[]).map(p=>[p.peer_id,p.name,p.address,errors[p.peer_id]||'']));
   if(devices!==peerDeviceList){
     peerDeviceList=devices;
     $('peer-devices').replaceChildren(...(s.peers||[]).map(p=>{
       const row=el('div','peer-device'),b=el('button','text-button peer-forget','Forget');
       row.append(el('strong','',p.name),el('small','muted',' '+p.address+' '),b);
+      if(errors[p.peer_id])row.append(el('small','peer-device-error muted',errors[p.peer_id]));
       b.onclick=()=>withPeer(async()=>{
         peerDeviceEpoch++;
         try{
@@ -494,7 +495,7 @@ function renderPeerFile(){
 function renderPeerCatalog(){
   const box=$('peer-catalog-list');box.replaceChildren();
   if(peerCatalog===null)return;
-  if(!peerCatalog.length){box.append(el('p','small muted','No shared files found. Make sure a paired device has Flow open and has shared a file.'));return;}
+  if(!peerCatalog.length){box.append(el('p','small muted','No shared files found. Make sure a paired device has flow open and has shared a file.'));return;}
   for(const f of peerCatalog){
     const local=(state.device?.files||[]).find(v=>v.dataset===f.dataset),row=el('div','peer-file');
     row.append(el('strong','',fileLabel(f.name)),el('small','muted',(f.peer_name||'Paired device')+' | '+f.dataset.replaceAll('-','').slice(0,10)));

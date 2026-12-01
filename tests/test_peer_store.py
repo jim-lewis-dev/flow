@@ -235,7 +235,7 @@ class PeerStoreTests(unittest.TestCase):
         self.assertEqual(store.inventory(self.b), [])
         self.assertEqual(store._meta(self.b, 'peer_clock'), [0, 0])
         self.assertEqual(self.row_at(self.b), self.row)
-        with self.assertRaisesRegex(sqlite3.IntegrityError, 'Update Flow'):
+        with self.assertRaisesRegex(sqlite3.IntegrityError, 'Update flow'):
             self.b.conn.execute('INSERT INTO peer_events(id,payload) VALUES(?,?)',
                                 (first['id'], store._json(first)))
         self.assertTrue(store.receive(self.b, [second, first]))

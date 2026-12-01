@@ -55,6 +55,7 @@
 #nearby-stop{margin-top:8px}
 
 #peer-status{white-space:pre-line}
+.peer-device-error{display:block;margin-top:4px;white-space:pre-line}
 
 /* File selection uses the same list and actions as the Files tab. */
 .file-picker .history,.file-picker .bottom-nav,.file-picker .current-file,.file-picker #save-as,.file-picker .share-current,.file-picker #peer-file-state,.file-picker .file-help,.file-picker .delete-dataset{display:none}

@@ -24,7 +24,7 @@ Sun has an unknown opening balance because it marks the external energy source. 
 
 ## Import a few records
 
-`flows_to_import.json` and `flows_to_import.csv` describe the same illustrative transfers. In Flow, open **Data > Import**, choose either file, inspect the preview, and include any similar records you deliberately want to add. Amounts are decimal strings in JSON; the `units` field is required. The examples include USD and kg, which have independent balances. These files contain flows only; set starting balances in Accounts to graph balances.
+`flows_to_import.json` and `flows_to_import.csv` describe the same illustrative transfers. In flow, open **Data > Import**, choose either file, inspect the preview, and include any similar records you deliberately want to add. Amounts are decimal strings in JSON; the `units` field is required. The examples include USD and kg, which have independent balances. These files contain flows only; set starting balances in Accounts to graph balances.
 
 ## Inspect the model
 

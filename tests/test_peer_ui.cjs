@@ -20,10 +20,23 @@ const wait=()=>new Promise(r=>setImmediate(r));
 (async()=>{
   run('renderPeerFile()');
   assert.equal(node('peer-share').disabled,false);
-  state.device.error='Desktop is offline. Open Flow on Desktop to share.\nLaptop is offline. Open Flow on Laptop to share.';
+  state.device.peers=[{peer_id:'a',name:'Desktop',address:'192.0.2.10'},
+    {peer_id:'b',name:'Laptop',address:'192.0.2.11'}];
+  state.device.peer_errors={a:'Open flow on Desktop to share.',b:'Laptop: Access refused. Pair these devices again.'};
   run('renderPeerDevice()');
-  assert.equal(node('peer-status').textContent.split('\n').length,2);
-  assert.match(fs.readFileSync(path.join(root,'style.css'),'utf8'),/#peer-status\s*\{[^}]*white-space:\s*pre-line/);
+  let devices=node('peer-devices').querySelectorAll('.peer-device');
+  assert.equal(devices[0].querySelector('.peer-device-error').textContent,'Open flow on Desktop to share.');
+  assert.equal(devices[1].querySelector('.peer-device-error').textContent,'Laptop: Access refused. Pair these devices again.');
+  assert.doesNotMatch(node('peer-status').textContent,/Desktop|Access refused/);
+  assert.match(fs.readFileSync(path.join(root,'style.css'),'utf8'),/\.peer-device-error\s*\{[^}]*display:\s*block/);
+  state.device.peer_errors={b:'Open flow on Laptop to share.'};
+  run('renderPeerDevice()');
+  devices=node('peer-devices').querySelectorAll('.peer-device');
+  assert.equal(devices[0].querySelector('.peer-device-error'),null);
+  assert.equal(devices[1].querySelector('.peer-device-error').textContent,'Open flow on Laptop to share.');
+  state.device.error='Cannot start the local listener.';
+  run('renderPeerDevice()');
+  assert.equal(node('peer-status').textContent,state.device.error);
   state.device.error='';
   state.dataset_name='money.sqlite3';state.files=[
     {name:'money.sqlite3',key:'money.sqlite3',location:'Local - on this phone'},
@@ -32,8 +45,8 @@ const wait=()=>new Promise(r=>setImmediate(r));
   const listed=node('dataset-list').querySelectorAll('.dataset-item');
   assert.equal(listed.length,2);assert.match(listed[0].textContent,/Local/);assert.match(listed[1].textContent,/Shared copy/);
   assert.equal(node('file-name').textContent,'money');
-  assert.equal(listed[0].querySelector('.file-label span').textContent,'money');
-  assert.equal(listed[1].querySelector('.file-label span').textContent,'money');
+  assert.equal(listed[0].querySelector('.file-name-line > span').textContent,'money');
+  assert.equal(listed[1].querySelector('.file-name-line > span').textContent,'money');
   assert.doesNotMatch(node('dataset-list').textContent,/sqlite3/);
   listed[1].click();await wait();assert.equal(calls.at(-1)[1].name,'shared:001122/money.sqlite3');
   listed[0].click();await wait();assert.equal(calls.at(-1)[1].name,'money.sqlite3');

@@ -245,7 +245,7 @@ public final class MainActivity extends Activity {
             try {
                 int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 if (flags != (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
-                    throw new java.io.IOException("Choose a file that Flow can read and write.");
+                    throw new java.io.IOException("Choose a file that flow can read and write.");
                 getContentResolver().takePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 if (request == OPEN) {

@@ -1,4 +1,4 @@
-# Share a Flow file
+# Share a flow file
 
 Each device works on a local SQLite file. Pair devices once, then pick the
 files to share. Either device can create the original. No computer is in
@@ -86,9 +86,9 @@ belong to that installation; do not copy them to another device.
 
 ## Connections
 
-Devices exchange changes while Flow is open and the phone app is in the
+Devices exchange changes while flow is open and the phone app is in the
 foreground. A desktop window can be minimized. An unavailable device does not
-block other reachable devices; open Flow on it and try again. All registered
+block other reachable devices; open flow on it and try again. All registered
 shared files can exchange edits, not just the file currently displayed. If A meets B
 today and B meets C tomorrow, C can learn A's changes
 even if A is off. If **no pair ever
@@ -98,7 +98,7 @@ not a peer. Do not open the same live SQLite file on multiple devices.
 If a name does not appear, check that both devices are in nearby pairing and
 on the same home network. **Find by address** can use the other device's
 Wi-Fi or Ethernet address, or a hostname your network resolves. It uses
-the same pairing request and acceptance; the port is optional. A timeout means Flow
+the same pairing request and acceptance; the port is optional. A timeout means flow
 could not complete the connection. Guest Wi-Fi isolation, a firewall, or a
 VPN that blocks LAN access can prevent this. On the device you want to find,
 use `ip -br -4 addr` on Linux or open the connected Wi-Fi network's details
@@ -111,7 +111,7 @@ broadcasts. Discovery keeps listening if an announcement method fails and
 retries when the network changes. Errors appear on the Devices page. Devices
 already paired are listed under Paired rather than offered for pairing again.
 Each computer with an active firewall needs to allow these ports on its LAN.
-No router port forwarding is needed. If UFW is blocking Flow, allow only your
+No router port forwarding is needed. If UFW is blocking flow, allow only your
 own LAN subnet. On Linux, `ip -4 route show scope link` lists connected
 subnets. Use the CIDR network beside your Wi-Fi or Ethernet interface, not
 a VPN or container network. Replace `YOUR_LAN_CIDR` below before running:
@@ -121,7 +121,7 @@ sudo ufw allow from YOUR_LAN_CIDR to any port 47621 proto tcp
 sudo ufw allow from YOUR_LAN_CIDR to any port 47622 proto udp
 ```
 
-Keep Flow current on every device. Device pairings survive updates. Sharing
+Keep flow current on every device. Device pairings survive updates. Sharing
 a standalone file for the first time gives it a new dataset identity.
 
 Linux uses OpenSSL to create a device identity once; the phone uses Android.
@@ -134,13 +134,13 @@ Edits merge automatically by field. A later change to notes keeps an earlier
 change to the amount. If disconnected devices both change the amount, the
 latest actual edit wins once their changes arrive. Merely saving unchanged
 values or forwarding an edit does not make them newer. Amount and units are
-one field: Flow always keeps a quantity with its unit.
+one field: flow always keeps a quantity with its unit.
 
 A delete wins over an older edit. An actual edit made after the delete brings
 the record back, including when that edit was made offline before its device
 received the deletion. Unchanged values do not bring a record back.
 
-Flow uses the time recorded for each edit, with a deterministic tie-breaker,
+flow uses the time recorded for each edit, with a deterministic tie-breaker,
 so keep device clocks correct. Delivery order does not change the result.
 There are no choices to review. Undo belongs to the current session and will
 not overwrite a newer change it received.
