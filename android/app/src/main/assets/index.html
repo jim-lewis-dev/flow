@@ -10,14 +10,14 @@
   <script src="experimental.js" defer></script>
   <script src="app.js" defer></script>
 </head>
-<body>
+<body class="file-picker">
 <header class="appbar">
-  <div class="brand">flow<span id="dataset">Opening...</span></div>
+  <div class="brand">flow<span id="dataset"></span></div>
   <div class="history"><button id="undo" class="icon" aria-label="Undo" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v3"></path></svg></button><button id="redo" class="icon" aria-label="Redo" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0-6 6v3"></path></svg></button></div>
 </header>
 <div id="storage-warning" class="storage-warning" role="alert" hidden><span id="storage-message"></span><button id="retry-save" class="text-button">Retry save</button></div>
 <main>
-  <section id="flows" class="page active" aria-label="Flows">
+  <section id="flows" class="page" aria-label="Flows">
     <div class="section-heading"><h1>Flows</h1><span id="count" class="muted"></span></div>
     <div class="searchbar"><span aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14m5 12 6 6"></path></svg></span><input id="search" type="search" placeholder="Search flows" aria-label="Search flows" autocomplete="off"><button id="reset" class="text-button">Reset</button></div>
     <div id="filters" class="chips" aria-label="Flow filters"></div>
@@ -39,19 +39,18 @@
     <p class="small muted">Touch for values | Pinch to zoom | Drag to pan</p>
     <div id="charts"></div>
   </section>
-  <section id="files" class="page" aria-label="Files">
-    <div class="section-heading"><h1>Files</h1></div>
+  <section id="files" class="page active" aria-label="Files">
+    <div class="section-heading"><h1 id="files-heading">Open Flow</h1></div>
+    <p id="file-picker-hint" class="small muted">Choose a local or shared file.</p>
+    <div id="dataset-list"></div>
     <div class="current-file"><strong id="file-name"></strong><span id="file-location" class="small muted"></span></div>
-    <p class="small muted">Edits save automatically. Flow reopens the last file.</p>
-    <div class="file-actions"><button id="open-file" class="primary">Open file</button><button id="save-as" class="outline">Save As...</button></div>
-    <h2>New file on this phone</h2>
-    <div class="new-dataset"><input id="new-dataset-name" aria-label="New file name" placeholder="money, energy, calories..." autocomplete="off"><button id="new-dataset" class="outline">Create</button></div>
-    <p class="small muted">Separate records in a named SQLite file. The extension is added for you.</p>
+    <div class="file-actions"><button id="new-file-toggle" class="primary" aria-expanded="false" aria-controls="new-file-fields">New file</button><button id="open-file" class="outline">Open file...</button><button id="save-as" class="outline">Save As...</button></div>
+    <div id="new-file-fields" class="new-dataset" hidden><input id="new-dataset-name" aria-label="New file name" placeholder="File name" autocomplete="off"><button id="new-dataset" class="outline">Create</button></div>
     <section id="device-sharing" class="sync-panel">
       <h2>Device sharing</h2>
       <p id="peer-file-state" class="small muted"></p>
       <p id="peer-copy" class="small muted" hidden>Sharing creates a separate phone copy with the same name. The selected document stays in place.</p>
-      <div class="file-actions"><button id="peer-share" class="primary">Share this file</button><button id="peer-unshare" class="outline" hidden>Stop sharing this file</button></div>
+      <div class="file-actions share-current"><button id="peer-share" class="primary">Share this file</button><button id="peer-unshare" class="outline" hidden>Stop sharing this file</button></div>
       <details id="pair-panel"><summary>Pair device</summary>
         <p class="small muted">Choose Pair device on both screens. Select the other device, then confirm there.</p>
         <button id="nearby-start" class="outline" hidden>Pair device</button>
@@ -79,9 +78,8 @@
       </details>
       <p id="peer-status" class="small muted" aria-live="polite"></p>
     </section>
-    <h2>Your files</h2><div id="dataset-list"></div>
     <button id="camp" class="example"><span>Try the camp example</span><small>Three days of battery energy and water.</small><span aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M7 6h11v11"></path></svg></span></button>
-    <p class="small muted">Open edits the selected file. Save As creates a file in the location you choose and switches to it. Files kept only inside Flow need Save As before uninstalling or clearing app data.</p>
+    <p class="small muted file-help">Open edits the selected file. Save As creates a file in the location you choose and switches to it. Files kept only inside Flow need Save As before uninstalling or clearing app data.</p>
   </section>
   <section id="experimental" class="page" aria-label="Experimental">
     <div class="section-heading"><h1>Experimental</h1><button id="map-fit" class="text-button">Fit</button></div>

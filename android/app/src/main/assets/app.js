@@ -225,13 +225,24 @@ function renderAccounts(){
 }
 function renderFiles(){
   renderPeerFile();
+  const choosing=!state.dataset;
+  document.body.classList.toggle('file-picker',choosing);
+  $('files-heading').textContent=choosing?'Open Flow':'Files';
+  $('file-picker-hint').hidden=!choosing;
   $('file-name').textContent=fileLabel(state.dataset_name||state.dataset||'No file open');
   $('file-location').textContent=state.dataset?fileLabel(state.file_location||'On this phone - Flow files'):'Open, create, or join a file.';
-  const files=state.files||state.local_files||state.datasets.map(name=>({key:name,name,location:'On this phone'}));
-  files.sort((a,b)=>a.name.localeCompare(b.name)||a.location.localeCompare(b.location));
+  const files=(state.files||state.local_files||state.datasets.map(name=>({key:name,name,location:'On this phone'}))).map(file=>{
+    const shared=(state.device?.files||[]).find(f=>f.key===file.key);
+    return {...file,name:shared?.name||file.name,shared:!!shared};
+  });
+  files.sort((a,b)=>fileLabel(a.name).localeCompare(fileLabel(b.name))||Number(a.shared)-Number(b.shared)||a.location.localeCompare(b.location)||a.key.localeCompare(b.key));
   $('dataset-list').replaceChildren(...files.map(file=>{
     const active=file.key===state.dataset,row=el('div','dataset-row'),b=el('button','dataset-item'+(active?' active':'')),label=el('span','file-label');
-    label.append(el('span','',fileLabel(file.name)),el('small','muted',fileLabel(file.location)));b.append(label,el('span','',active?'Open':'>'));
+    const shared=file.shared,title=el('span','file-name-line');
+    title.append(el('span','',fileLabel(file.name)),el('small','file-kind'+(shared?' shared':''),shared?'Shared':'Local'));
+    const duplicate=files.some(other=>other.key!==file.key&&other.shared===shared&&fileLabel(other.name)===fileLabel(file.name));
+    const location=file.key.startsWith('document:')||duplicate?fileLabel(file.location):'On this phone';
+    label.append(title,el('small','muted',location));b.append(label,el('span','',active?'Open':'>'));
     b.disabled=fileBusy;b.onclick=()=>switchDataset(file.key.startsWith('document:')?'open_document':'open_dataset',file.key.startsWith('document:')?{key:file.key}:{name:file.key}).catch(()=>{});row.append(b);
     if(!file.key.startsWith('document:')&&!(state.device?.files||[]).some(f=>f.key===file.key)){
       const remove=el('button','text-button danger delete-dataset','Delete');
@@ -369,12 +380,13 @@ async function closeAnchor(){if(await saveAnchor())$('anchor').close();}
 bindDateInput('anchor-date',saveAnchor,message=>setError('anchor-error',message));bind('anchor-amount','change',saveAnchor);bind('anchor-done','click',closeAnchor);
 $('anchor').addEventListener('cancel',event=>{event.preventDefault();closeAnchor();});
 bind('anchor-amount','focus',()=>{const n=$('anchor-amount');n.setSelectionRange(n.value.length,n.value.length);});
-bind('new-dataset','click',async()=>{await switchDataset('new_dataset',{name:$('new-dataset-name').value});$('new-dataset-name').value='';});
+bind('new-file-toggle','click',()=>{const box=$('new-file-fields');box.hidden=!box.hidden;$('new-file-toggle').setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)$('new-dataset-name').focus();});
+bind('new-dataset','click',async()=>{try{await switchDataset('new_dataset',{name:$('new-dataset-name').value});$('new-dataset-name').value='';$('new-file-fields').hidden=true;$('new-file-toggle').setAttribute('aria-expanded','false');}catch(_){}});
 bind('camp','click',async()=>{await switchDataset('camp');navigate('flows');});
-function fileControls(){peerControls();for(const id of ['open-file','new-dataset','camp','delete-file-yes','delete-file-no'])$(id).disabled=fileBusy;$('save-as').disabled=fileBusy||!state?.dataset;document.querySelectorAll('.dataset-item,.delete-dataset').forEach(n=>n.disabled=fileBusy);}
+function fileControls(){peerControls();for(const id of ['open-file','new-file-toggle','new-dataset','camp','delete-file-yes','delete-file-no'])$(id).disabled=fileBusy;$('save-as').disabled=fileBusy||!state?.dataset;document.querySelectorAll('.dataset-item,.delete-dataset').forEach(n=>n.disabled=fileBusy);}
 async function fileAction(action,args={}){
   if(fileBusy)return {canceled:true};fileBusy=true;fileControls();
-  try{await formTail;await anchorTail;const r=await api(action,args);if(r.state){if(action!=='delete_dataset'||r.state.dataset!==state?.dataset)resetView();accept(r);notice(action==='delete_dataset'?'File deleted from this phone.':`Opened ${fileLabel(state.dataset_name||state.dataset)}`);}return r;}
+  try{await formTail;await anchorTail;const choosing=!state?.dataset,r=await api(action,args);if(r.state){if(action!=='delete_dataset'||r.state.dataset!==state?.dataset)resetView();accept(r);if(choosing&&state.dataset)navigate('flows');notice(action==='delete_dataset'?'File deleted from this phone.':`Opened ${fileLabel(state.dataset_name||state.dataset)}`);}return r;}
   catch(e){notice(e.message,true);throw e;}finally{fileBusy=false;fileControls();}
 }
 bind('delete-file-no','click',()=>{$('delete-file-confirm').close();deletingFile=null;});
@@ -607,5 +619,5 @@ window.flowBack=()=>{if(flowChoices.close())return true;for(const id of ['delete
 window.flowPause=()=>{nearbyStop();syncPaused=true;clearTimeout(syncTimer);experimental.pause();const saves=[];if($('editor').open)saves.push(commitField());if($('anchor').open)saves.push(saveAnchor());Promise.all(saves).then(()=>pollSync(true)).catch(()=>{});};
 window.addEventListener('resize',()=>{if(page==='graphs'&&graphData)drawGraphs();});
 const experimental=new window.FlowExperimental({api,getState:()=>state,getFlows:matchingFlows,accept,notice,dateControl:bindDateInput});
-async function init(){try{accept(await api('init'));accept(await api('view',{as_of:localNow()}));scheduleSync(0);}catch(e){$('dataset').textContent='Could not open';notice(e.message,true);}}
+async function init(){try{accept(await api('init'));accept(await api('view',{as_of:localNow()}));if(state.dataset)navigate('flows');scheduleSync(0);}catch(e){$('dataset').textContent='Could not open';notice(e.message,true);}}
 init();

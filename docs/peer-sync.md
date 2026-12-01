@@ -43,7 +43,7 @@ On desktop:
 
 | Open | File used |
 | --- | --- |
-| `flow` | `~/.local/share/flowledger/flow.sqlite3` |
+| `flow` | Choose a Local or Shared file on the startup screen |
 | `flow Money` | `Money.sqlite3` in the current directory if present; otherwise in `~/.local/share/flowledger` |
 | `flow /path/to/Money.sqlite3` | That exact file |
 | **Sync > Shared files > Open local copy** | The selected joined or shared file, in a new window |
@@ -64,8 +64,9 @@ or silently numbered. If that name is already taken, choose a different
 shared name on the offering device before joining. Shared labels are not
 globally unique, so distinct names for unrelated datasets avoid ambiguity.
 
-On Android, reopen a joined file under **Files > Your files**. The phone keeps
-local files and joined copies separately and remembers the last opened file.
+On Android, choose a joined file on the startup screen or under **Files > Your files**.
+The phone keeps local files and joined copies separately. Returning from the
+background keeps the current file open; a fresh launch shows the chooser.
 Sharing a private phone file registers it in place. Sharing a document opened
 through Android's picker creates a separate phone copy; the original document
 stays where it was.

@@ -38,8 +38,10 @@ Camp on a Samsung Galaxy S24 Plus:
 
 ## Your file, on your phone
 
-**Files** shows the current filename and location. Flow remembers the last file
-and reopens it next time.
+A fresh launch shows **Open Flow**, with your Local and Shared files ready to
+choose. Existing shared copies work offline. **New file** creates a database;
+**Open file** browses other locations. Returning from another app keeps the
+current file open. **Files** lets you switch files during a session.
 Names appear without their database extension; the underlying files keep it.
 
 - **Create:** enter a name such as `calories` to create `calories.sqlite3` in

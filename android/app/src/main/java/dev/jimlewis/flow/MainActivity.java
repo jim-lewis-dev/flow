@@ -186,6 +186,7 @@ public final class MainActivity extends Activity {
                                     // Opening a new local copy uses the normal SAFE file switch:
                                     // failed document writeback preserves the active working file.
                                     worker.execute(() -> {
+                                        if (isFinishing() || isDestroyed()) return;
                                         try { answer(id, files().request("open_dataset", result.getJSONObject("result")).toString()); }
                                         catch (Exception error) { fail(id, error); }
                                     });
@@ -327,6 +328,13 @@ public final class MainActivity extends Activity {
         replies.clear();
         web.removeJavascriptInterface("FlowNative");
         web.destroy();
+        if (isFinishing()) worker.execute(() -> {
+            // Back exits this session; background/resume and Activity
+            // recreation keep the same open file and undo history.
+            if (files != null) {
+                try { files.finish(); } catch (Exception ignored) { }
+            }
+        });
         super.onDestroy();
     }
 }

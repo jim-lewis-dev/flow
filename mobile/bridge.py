@@ -69,7 +69,6 @@ class MobileStore:
         self.repo = None
         self.history = None
         self.dataset = self.dataset_name = None
-        self._no_file = False
         self.as_of = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         self.basis = 'Including Pending'
 
@@ -128,7 +127,6 @@ class MobileStore:
         self.repo, self.history = candidate, history
         self._peer_version = self.data_version()
         self.dataset, self.dataset_name = identity, display_name
-        self._no_file = False
 
     def document_path(self, key):
         if not isinstance(key, str) or not re.fullmatch(r'[0-9a-f]{64}', key):
@@ -182,7 +180,6 @@ class MobileStore:
             raise
         if active:
             self.dataset = self.dataset_name = ''
-            self._no_file = True
         for suffix in ('-wal', '-shm', '-journal'):
             try:
                 target.with_name(target.name + suffix).unlink(missing_ok=True)
@@ -584,21 +581,17 @@ class MobileStore:
 
     def dispatch(self, action, args):
         if self.repo is None and action not in {
-                'init', 'state', 'view', 'new_dataset', 'open_dataset', 'delete_dataset',
+                'init', 'state', 'view', 'close_dataset', 'new_dataset', 'open_dataset', 'delete_dataset',
                 'peer_poll', 'peer_pair', 'peer_catalog', 'peer_join', 'peer_forget',
                 'camp', 'install_document', 'open_document', 'normalize_input'}:
             raise ValueError('Open or create a file first.')
         if action == 'init':
-            if args.get('dataset') == '' and not self.repo:
-                self._no_file = True
-            if not self.repo and not self._no_file:
-                name = args.get('dataset') or 'flow.sqlite3'
-                from .peers import key_path
-                path = key_path(self.root, name)
-                # A missing remembered file is an error, not a new blank file.
-                empty = not self.local_files() and not any(
-                    (self.root / '.documents').glob('*.sqlite3'))
-                self.open(name, create=empty and name in ('flow', 'flow.sqlite3') and not path.exists())
+            # Initializing the UI only lists files. A resumed UI keeps its
+            # existing repository; opening or creating a file is explicit.
+            if not self.repo and args.get('dataset'):
+                self.open(args['dataset'])
+        elif action == 'close_dataset':
+            self.close()
         elif action == 'peer_poll':
             return self.poll_peers()
         elif action == 'peer_share':

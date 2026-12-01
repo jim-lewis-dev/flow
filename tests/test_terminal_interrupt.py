@@ -128,6 +128,27 @@ raise SystemExit(main())
 '''
 
     @unittest.skipUnless(os.environ.get("DISPLAY"), "Needs an X display")
+    def test_sigint_closes_startup_picker_without_creating_default_file(self):
+        child = self.spawn('''
+import sys
+import flowledger.file_picker as picker
+from flowledger.__main__ import main
+class ReadyPicker(picker.FilePicker):
+    def __init__(self):
+        super().__init__()
+        self.after(0, lambda: print("READY", flush=True))
+picker.FilePicker = ReadyPicker
+sys.argv = ["flow"]
+raise SystemExit(main())
+''')
+        self.wait_ready(child)
+        child.send_signal(signal.SIGINT)
+        stdout, stderr = child.communicate(timeout=1.5)
+        self.assertEqual(child.returncode, 0)
+        self.assertEqual((stdout, stderr), ("", ""))
+        self.assertFalse((self.root / "data" / "flowledger" / "flow.sqlite3").exists())
+
+    @unittest.skipUnless(os.environ.get("DISPLAY"), "Needs an X display")
     def test_first_sigint_stops_idle_tk_promptly_without_saving_draft(self):
         before = self.seed_records()
         child = self.spawn(self.gui_script())
