@@ -619,6 +619,6 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){nearbyStop
 window.flowBack=()=>{if(flowChoices.close())return true;for(const id of ['delete-file-confirm','map-detail','picker','anchor','editor'])if($(id).open){if(id==='editor')closeEditor();else if(id==='anchor')closeAnchor();else $(id).close();return true;}if(page!==(state?.dataset?'flows':'files')){navigate('flows');return true;}return false;};
 window.flowPause=()=>{nearbyStop();syncPaused=true;clearTimeout(syncTimer);experimental.pause();const saves=[];if($('editor').open)saves.push(commitField());if($('anchor').open)saves.push(saveAnchor());Promise.all(saves).then(()=>pollSync(true)).catch(()=>{});};
 window.addEventListener('resize',()=>{if(page==='graphs'&&graphData)drawGraphs();});
-const experimental=new window.FlowExperimental({api,getState:()=>state,getFlows:matchingFlows,accept,notice,dateControl:bindDateInput});
+const experimental=new window.FlowExperimental({api,getState:()=>state,getFlows:matchingFlows,accept,notice,dateControl:bindDateInput,pickUnits:openPicker});
 async function init(){try{accept(await api('init'));accept(await api('view',{as_of:localNow()}));if(state.dataset)navigate('flows');scheduleSync(0);}catch(e){$('dataset').textContent='Could not open';notice(e.message,true);}}
 init();

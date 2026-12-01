@@ -172,7 +172,7 @@ for firewall ports and offline behavior.
 - **Files:** create, open, switch, save a file in another location, or join a
   synchronized file. Delete removes only a local phone file.
 - **Experimental:** play transfers between account nodes. It uses the current
-  Flows filters, with its own unit, date range, and balance basis.
+  Flows filters, with its own selected units, date range, and balance basis.
 
 Complete, Pending, Planned, and Canceled retain their desktop meanings. Canceled
 records affect no balances. Unknown starting balances remain unknown. Quantities
@@ -181,8 +181,13 @@ use floating point.
 
 ## Experimental
 
-Choose **Files -> Try the camp example**, then **Experimental**. Switch between
-**Wh** for the battery and equipment, and **L** for water use.
+Choose **Files -> Try the camp example**, then **Experimental**. Tap **Units**
+and select **Wh** for the battery and equipment, **L** for water use, or both
+to watch them together. Unit selection works like the Graphs account picker.
+
+Dot colors and the legend identify each unit. Dot sizes compare quantities
+within the same unit; account details show balances and totals separately
+for each resource.
 
 - Play or pause; step one timestamp forward or back; jump to the start or end.
 - Set speed from 0 to 5. Zero pauses playback.
@@ -193,7 +198,8 @@ Choose **Files -> Try the camp example**, then **Experimental**. Switch between
 
 Account positions save in the database and travel with an exported file. Moving
 nodes changes the layout, not the flows. Canceled records are excluded; negative
-quantities travel in the reverse direction. Different units remain separate.
+quantities travel in the reverse direction. Selected units share one timeline;
+their quantities are never added together.
 
 ## What is in this preview
 

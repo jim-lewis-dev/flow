@@ -85,7 +85,7 @@
     <div class="section-heading"><h1>Experimental</h1><button id="map-fit" class="text-button">Fit</button></div>
     <p class="small muted map-filter-note">Uses the current Flows filters.</p>
     <div class="two-col map-selectors">
-      <label class="field">Units<select id="map-units" aria-label="Map units"></select></label>
+      <div class="field"><span>Units</span><button id="map-units" aria-label="Map units" aria-haspopup="dialog">Choose units</button></div>
       <label class="field">Balance basis<select id="map-basis"><option>Confirmed</option><option>Including Pending</option><option>Including Planned</option></select></label>
     </div>
     <div class="two-col map-dates">
@@ -101,10 +101,10 @@
     </div>
     <div class="map-speed"><label for="map-speed">Speed</label><input id="map-speed" type="range" min="0" max="5" step="1" value="1"><output id="map-speed-label" for="map-speed">1x</output></div>
     <div class="map-timestamp"><span id="map-time">No flows</span><span id="map-step"></span></div>
+    <div id="map-unit-legend" class="map-legend" aria-label="Flow units" hidden></div>
     <p id="map-message" class="small muted" role="status" hidden></p>
     <div class="map-frame"><svg id="map-canvas" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Animated account flow map" tabindex="0"></svg></div>
     <p class="small muted map-help">Drag accounts to arrange | Pinch to zoom | Drag background to pan | Tap accounts or dots for details</p>
-    <div class="map-legend" aria-label="Flow statuses"><span><i class="complete"></i>Complete</span><span><i class="pending"></i>Pending</span><span><i class="planned"></i>Planned</span></div>
   </section>
 </main>
 <nav class="bottom-nav" aria-label="Main navigation">

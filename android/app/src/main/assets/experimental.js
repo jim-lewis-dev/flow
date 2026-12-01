@@ -2,12 +2,14 @@
 
 // The map displays existing flows. Only account positions are written back.
 window.FlowExperimental = class {
-  constructor({api, getState, getFlows, accept, notice, dateControl}) {
+  constructor({api, getState, getFlows, accept, notice, dateControl, pickUnits}) {
     this.api = api;
     this.getState = getState;
     this.getFlows = getFlows;
     this.notice = notice;
     this.dateControl = dateControl;
+    this.pickUnits = pickUnits;
+    this.selectedUnits = null;
     this.accept = accept;
     this.pendingSaves = 0;
     this.reloadNeeded = false;
@@ -35,7 +37,7 @@ window.FlowExperimental = class {
 
   bind() {
     const on = (id, event, action) => this.$(id).addEventListener(event, action);
-    on('map-units', 'change', () => this.load(true));
+    on('map-units', 'click', () => this.chooseUnits());
     on('map-basis', 'change', () => this.load(true));
     for (const id of ['map-start', 'map-end']) this.dateControl(id, () => {
       this.dateEdited = !!(this.$('map-start').value || this.$('map-end').value);
@@ -122,7 +124,8 @@ window.FlowExperimental = class {
     this.index = -1;
     this.progress = 0;
     this.$('map-start').value = this.$('map-end').value = '';
-    this.$('map-units').replaceChildren();
+    this.selectedUnits = null;
+    this.renderUnits();
     this.$('map-basis').value = 'Confirmed';
     if (this.$('map-detail').open) this.$('map-detail').close();
     this.draw();
@@ -138,12 +141,45 @@ window.FlowExperimental = class {
     if (this.active) this.load();
   }
 
+  availableUnits() {
+    return [...new Set(this.getFlows().map(flow => flow.units))].sort();
+  }
+
+  chooseUnits() {
+    const dataset = this.getState()?.dataset;
+    const available = this.availableUnits();
+    const selected = new Set(this.selectedUnits || this.data?.units || []);
+    this.pickUnits('Units', available, selected, () => {
+      if (dataset !== this.getState()?.dataset) return;
+      const current = new Set(this.availableUnits());
+      this.selectedUnits = new Set([...selected].filter(unit => current.has(unit)));
+      this.renderUnits();
+      this.load(true);
+    });
+  }
+
+  renderUnits() {
+    const units = [...(this.selectedUnits || [])];
+    const button = this.$('map-units');
+    button.textContent = units.length === 1 ? units[0] : units.length ? units.length + ' selected' : 'Choose units';
+    button.title = units.join(', ');
+    button.setAttribute('aria-label', 'Map units: ' + (units.join(', ') || 'none selected'));
+    const legend = this.$('map-unit-legend');
+    legend.replaceChildren(...units.map(unit => {
+      const item = document.createElement('span'), swatch = document.createElement('i');
+      swatch.style.backgroundColor = this.data?.unit_colors?.[unit] || '#277d63';
+      swatch.setAttribute('aria-hidden', 'true');
+      item.append(swatch, document.createTextNode(unit));
+      return item;
+    }));
+    legend.hidden = !units.length;
+  }
+
   args() {
-    const args = {
-      flow_ids:this.getFlows().map(flow => flow.flow_id),
-      units:this.getFlows().some(flow => flow.units === this.$('map-units').value) ? this.$('map-units').value : '',
-      basis:this.$('map-basis').value
-    };
+    const flows = this.getFlows(), available = new Set(flows.map(flow => flow.units));
+    const args = {flow_ids:flows.map(flow => flow.flow_id), basis:this.$('map-basis').value};
+    // Omission means first-use default; an empty list means show no units.
+    if (this.selectedUnits !== null) args.units = [...this.selectedUnits].filter(unit => available.has(unit)).sort();
     if (this.dateEdited) {
       if (this.$('map-start').value) args.start = this.$('map-start').value;
       if (this.$('map-end').value) args.end = this.$('map-end').value;
@@ -168,18 +204,13 @@ window.FlowExperimental = class {
       const data = await this.api('experimental', args);
       if (generation !== this.generation || state.dataset !== this.getState()?.dataset) return;
       if (this.gesture || this.pendingSaves) { this.reloadNeeded = true; return; }
-      const first = !this.data || this.data.units !== data.units;
+      const first = !this.data || JSON.stringify(this.data.units) !== JSON.stringify(data.units);
       this.key = key;
       this.loadError = false;
       this.data = data;
       this.requestArgs = {...args, units:data.units};
-      this.$('map-units').replaceChildren(...data.available_units.map(value => {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = value;
-        return option;
-      }));
-      this.$('map-units').value = data.units;
+      this.selectedUnits = data.available_units.length || this.selectedUnits !== null ? new Set(data.units) : null;
+      this.renderUnits();
       if (!this.dateEdited) {
         this.$('map-start').value = (data.start || '').slice(0, 10);
         this.$('map-end').value = (data.end || '').slice(0, 10);
@@ -187,7 +218,7 @@ window.FlowExperimental = class {
       this.index = force ? -1 : this.groups().findIndex(group => group.date === oldDate);
       this.progress = this.index < 0 ? 0 : 1;
       if (first) this.fit();
-      this.message(this.groups().length ? '' : 'No flows match this unit, period, and status basis.');
+      this.message(this.groups().length ? '' : data.units.length ? 'No flows match these units, period, and status basis.' : 'Choose units to show flows.');
       this.draw();
     } catch (error) {
       if (generation === this.generation) { this.loadError = true; this.message(error.message, true); }
@@ -345,7 +376,7 @@ window.FlowExperimental = class {
         'data-account':node.name, role:'button', tabindex:'0', 'aria-label':`${node.name}, account details`});
       group.append(this.svgNode('rect', {x:-Math.max(44,width)/2, y:-22, width:Math.max(44,width), height:44, fill:'transparent'}));
       group.append(this.svgNode('rect', {x:-width/2, y:-nodeHeight/2, width, height:nodeHeight, rx:Math.min(15,nodeHeight/2),
-        fill:node.opening_amount === null ? '#f9faf6' : '#e2ecdc', stroke:'#82a58f', 'stroke-width':1.3}));
+        fill:node.openings.some(opening => opening.opening_amount !== null) ? '#e2ecdc' : '#f9faf6', stroke:'#82a58f', 'stroke-width':1.3}));
       group.append(this.svgNode('text', {x:0, y:fontSize*.35, 'text-anchor':'middle', fill:'#234c3c', 'font-size':fontSize,
         'font-weight':600, 'pointer-events':'none'}, node.name.length > 17 ? node.name.slice(0,16)+'...' : node.name));
       group.append(this.svgNode('title', {}, node.name));
@@ -365,7 +396,6 @@ window.FlowExperimental = class {
     this.pulseHits = [];
     const group = this.groups()[this.index];
     if (!group) return;
-    const colors = {Complete:'#277d63', Pending:'#c18731', Planned:'#6b7db6'};
     const counts = new Map(), slots = new Map();
     for (const flow of group.flows) {
       const key = JSON.stringify([flow.source, flow.target]);
@@ -388,7 +418,7 @@ window.FlowExperimental = class {
         'aria-label':`${flow.name || 'Flow'}: ${flow.amount_display} ${flow.units}`, class:'map-pulse'});
       pulse.append(this.svgNode('circle', {cx:point.x, cy:point.y, r:Math.max(20, flow.radius), fill:'transparent'}));
       pulse.append(this.svgNode('circle', {cx:point.x, cy:point.y, r:Math.min(14, Math.max(5, flow.radius)),
-        fill:colors[flow.status] || colors.Complete, stroke:'#fff', 'stroke-width':2, 'pointer-events':'none'}));
+        fill:this.data.unit_colors[flow.units], stroke:'#fff', 'stroke-width':2, 'pointer-events':'none'}));
       pulse.append(this.svgNode('title', {}, `${flow.amount_display} ${flow.units} | ${flow.name}`));
       pulse.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.showFlow(flow); }
@@ -520,12 +550,15 @@ window.FlowExperimental = class {
     try {
       const result = await this.api('experimental_details', {...this.requestArgs, name, step:this.index});
       if (generation !== this.detailGeneration || dataset !== this.getState()?.dataset || !this.$('map-detail').open) return;
-      const qty = value => `${value} ${result.units}`;
-      const pairs = [[result.at ? 'At' : 'Period', result.at || `${this.data.start} - ${this.data.end}`],
-        ['Received', qty(result.incoming_display)], ['Sent', qty(result.outgoing_display)],
-        ['Starting balance', result.opening_amount === null ? 'Unknown' : qty(result.opening_display)]];
-      if (result.at) pairs.splice(1, 0, ['Balance', result.balance === null ? 'Unknown' : qty(result.balance_display)]);
-      if (result.opening_at) pairs.push(['Starting date', result.opening_at]);
+      const pairs = [[result.at ? 'At' : 'Period', result.at || `${this.data.start} - ${this.data.end}`]];
+      for (const balance of result.balances) {
+        const qty = value => `${value} ${balance.units}`;
+        pairs.push([balance.units, '']);
+        if (result.at) pairs.push(['Balance', balance.balance === null ? 'Unknown' : qty(balance.balance_display)]);
+        pairs.push(['Received', qty(balance.incoming_display)], ['Sent', qty(balance.outgoing_display)],
+          ['Starting balance', balance.opening_amount === null ? 'Unknown' : qty(balance.opening_display)]);
+        if (balance.opening_at) pairs.push(['Starting date', balance.opening_at]);
+      }
       this.detail(name, pairs, `${result.scope}. Balances use all eligible flows; sent and received use this map.`);
     } catch (error) {
       if (generation === this.detailGeneration) this.detail(name, [], error.message);

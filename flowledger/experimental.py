@@ -19,7 +19,7 @@ from typing import Callable
 from .calendar_widget import CalendarEntry
 from .core import (decimal_sum, format_quantity, ledger_balance_at,
                    normalize_date, parse_quantity)
-from .flow_motion import flow_direction, grouped_events, pulse_radius, select_events
+from .flow_motion import flow_direction, grouped_events, pulse_radius, select_events, unit_colors
 from .graphing import normalize_graph_date
 from .table_selection import enable_multi_selection
 
@@ -31,7 +31,6 @@ MUTED = "#6d8179"
 TEAL = "#167d67"
 LINE = "#dce5df"
 FONT = "DejaVu Sans"
-FLOW_COLORS = {"Complete": "#16836c", "Pending": "#d38a25", "Planned": "#497fbb"}
 BASIS = {
     "Confirmed": ("Complete",),
     "Including Pending": ("Complete", "Pending"),
@@ -64,7 +63,8 @@ class ExperimentalView(ttk.Frame):
         self.on_save_positions = on_save_positions
         self.from_var = tk.StringVar(self)
         self.through_var = tk.StringVar(self)
-        self.units_var = tk.StringVar(self)
+        self._initialized_units = False
+        self._restore_units: list[str] | None = None
         self.basis_var = tk.StringVar(self, "Confirmed")
         # Integer playback rates: zero pauses; one is the original 1 s/step.
         self.speed_var = tk.IntVar(self, 1)
@@ -77,7 +77,8 @@ class ExperimentalView(ttk.Frame):
         self._events: list[dict] = []
         self._groups: list[tuple[str, list[dict]]] = []
         self._directed_pairs: set[tuple[str, str]] = set()
-        self._max_amount = 1
+        self._max_amounts: dict[str, Decimal] = {}
+        self._unit_colors: dict[str, str] = {}
         self._invalid_message = ""
         self._index = -1
         self._progress = 0.0
@@ -96,7 +97,7 @@ class ExperimentalView(ttk.Frame):
         self._pulse_items: dict[int, dict] = {}
         self._balance_flows: list[dict] = []
         self._account_anchors: dict[tuple[str, str], dict] = {}
-        self._hover_node_cache: dict[tuple[str, str, int, str], str] = {}
+        self._hover_node_cache: dict[tuple[str, tuple[str, ...], int, str], str] = {}
         self._hover_popup: tk.Toplevel | None = None
         self._hover_label: tk.Label | None = None
         self._hover_after_id: str | None = None
@@ -138,9 +139,18 @@ class ExperimentalView(ttk.Frame):
         self.through_entry = CalendarEntry(controls, variable=self.through_var, width=14,
                                            on_select=self.update)
         self.through_entry.grid(row=2, column=1, sticky="ew", padx=(0, 12))
-        self.units_combo = ttk.Combobox(controls, textvariable=self.units_var,
-                                        state="readonly", width=12)
-        self.units_combo.grid(row=2, column=2, sticky="ew", padx=(0, 12))
+        unit_frame = ttk.Frame(controls, style="Card.TFrame")
+        unit_frame.grid(row=2, column=2, sticky="ew", padx=(0, 12))
+        self.units_list = tk.Listbox(unit_frame, selectmode="extended", exportselection=False,
+                                     height=3, width=14, bg="#f8faf7", fg=INK,
+                                     selectbackground="#d6eade", selectforeground=INK,
+                                     relief="flat", highlightthickness=1,
+                                     highlightbackground=LINE, font=(FONT, 10), activestyle="none")
+        self.units_list.pack(side="left", fill="both", expand=True)
+        unit_scroll = ttk.Scrollbar(unit_frame, command=self.units_list.yview)
+        unit_scroll.pack(side="right", fill="y")
+        self.units_list.configure(yscrollcommand=unit_scroll.set)
+        enable_multi_selection(self.units_list)
         self.basis_combo = ttk.Combobox(controls, textvariable=self.basis_var,
                                         values=tuple(BASIS), state="readonly", width=19)
         self.basis_combo.grid(row=2, column=3, sticky="ew", padx=(0, 12))
@@ -154,7 +164,7 @@ class ExperimentalView(ttk.Frame):
         self.speed_scale.grid(row=2, column=4, sticky="ew", padx=(0, 3))
         ttk.Label(controls, textvariable=self.speed_label_var,
                   style="Card.TLabel", width=3).grid(row=2, column=5, sticky="w", padx=(0, 12))
-        self.units_combo.bind("<<ComboboxSelected>>", lambda event: self._control_changed("Choose unit"))
+        self.units_list.bind("<<ListboxSelect>>", self._units_changed)
         self.basis_combo.bind("<<ComboboxSelected>>", lambda event: self._control_changed("Choose status basis"))
         self.speed_scale.bind("<ButtonPress-1>", self._speed_change_started)
         self.speed_scale.bind("<ButtonRelease-1>", self._speed_change_finished)
@@ -254,7 +264,7 @@ class ExperimentalView(ttk.Frame):
         """Return view-only settings for the app's session undo/redo."""
         return {
             "from": self.from_var.get(), "through": self.through_var.get(),
-            "units": self.units_var.get(), "basis": self.basis_var.get(),
+            "units": self.selected_units(), "basis": self.basis_var.get(),
             "speed": self.speed_var.get(), "index": self._index,
             "positions": {name: [x, y] for name, (x, y) in self._positions.items()},
             "zoom": self._zoom,
@@ -294,7 +304,8 @@ class ExperimentalView(ttk.Frame):
             self.through_var.set(state.get("through", ""))
         finally:
             self._setting_dates = False
-        self.units_var.set(state.get("units", ""))
+        self._restore_units = list(state.get("units", []))
+        self._initialized_units = True
         self.basis_var.set(state.get("basis", "Confirmed"))
         self.speed_var.set(max(0, min(MAX_SPEED, int(state.get("speed", 1)))))
         self.speed_label_var.set(f"{self.speed_var.get()}x")
@@ -467,6 +478,31 @@ class ExperimentalView(ttk.Frame):
         if before is not None:
             self._notify(before, "Change flow map speed")
 
+    def selected_units(self) -> list[str]:
+        return [self.units_list.get(index) for index in self.units_list.curselection()]
+
+    def _units_changed(self, event=None) -> None:
+        if self._history_state is None or self.selected_units() != self._history_state["units"]:
+            self._control_changed("Choose units")
+
+    def _refresh_units(self, visible: list[dict]) -> None:
+        units = sorted({flow["units"] for flow in visible})
+        selected = self.selected_units() if self._restore_units is None else self._restore_units
+        self._restore_units = None
+        if not self._initialized_units and units:
+            selected = ["USD" if "USD" in units else units[0]]
+            self._initialized_units = True
+        selected = [unit for unit in units if unit in selected]
+        if tuple(units) != self.units_list.get(0, "end"):
+            self.units_list.delete(0, "end")
+            for unit in units:
+                self.units_list.insert("end", unit)
+        if self.selected_units() != selected:
+            self.units_list.selection_clear(0, "end")
+            for index, unit in enumerate(units):
+                if unit in selected:
+                    self.units_list.selection_set(index)
+
     def _load_data(self, *, reset_index: bool) -> bool:
         visible = [dict(flow) for flow in self.get_flows()]
         if not self._initialized_dates:
@@ -478,10 +514,7 @@ class ExperimentalView(ttk.Frame):
             finally:
                 self._setting_dates = False
             self._initialized_dates = True
-        units = sorted({flow["units"] for flow in visible})
-        self.units_combo.configure(values=units)
-        if self.units_var.get() not in units:
-            self.units_var.set("USD" if "USD" in units else (units[0] if units else ""))
+        self._refresh_units(visible)
         try:
             start = normalize_graph_date(self.from_var.get())
             end = normalize_graph_date(self.through_var.get())
@@ -491,8 +524,8 @@ class ExperimentalView(ttk.Frame):
                 raise ValueError("Choose a status basis.")
             previous_at = (self._groups[self._index][0]
                            if not reset_index and 0 <= self._index < len(self._groups) else None)
-            chosen = select_events(visible, start, end, self.units_var.get(),
-                                   BASIS[self.basis_var.get()]) if self.units_var.get() else []
+            chosen = select_events(visible, start, end, self.selected_units(),
+                                   BASIS[self.basis_var.get()])
             groups = grouped_events(chosen)
         except ValueError as error:
             self.pause()
@@ -518,8 +551,12 @@ class ExperimentalView(ttk.Frame):
         }
         self._hover_node_cache.clear()
         self._directed_pairs = {flow_direction(flow) for flow in chosen}
-        self._max_amount = max((parse_quantity(flow["amount"], allow_negative=True).copy_abs()
-                                for flow in chosen), default=Decimal(0))
+        self._unit_colors = unit_colors(flow["units"] for flow in self._balance_flows)
+        self._max_amounts = {}
+        for flow in chosen:
+            unit = flow["units"]
+            amount = parse_quantity(flow["amount"], allow_negative=True).copy_abs()
+            self._max_amounts[unit] = max(self._max_amounts.get(unit, Decimal(0)), amount)
         self._invalid_message = ""
         self._index = (next((i for i, (at, _) in enumerate(groups) if at == previous_at), -1)
                        if not reset_index else -1)
@@ -689,20 +726,25 @@ class ExperimentalView(ttk.Frame):
         if not names:
             canvas.create_text(self._scene_width / 2, self._scene_height / 2,
                                text=(self._invalid_message or
-                                     "No flows match this period, unit, and status basis."),
+                                     "No flows match this period, units, and status basis."),
                                fill=MUTED, font=self._canvas_font(11))
             canvas.scale("all", 0, 0, self._zoom, self._zoom)
             self._set_viewport(viewport)
             self._fill_details()
             return
         self._auto_layout(names)
-        legend_x = 20
-        for status in BASIS[self.basis_var.get()]:
-            canvas.create_oval(legend_x, 18, legend_x + 10, 28,
-                               fill=FLOW_COLORS[status], outline="")
-            canvas.create_text(legend_x + 16, 23, text=status, anchor="w",
-                               fill=MUTED, font=self._canvas_font(9))
-            legend_x += 26 + len(status) * 7
+        legend_x, legend_y = 20, 23
+        for unit in self.selected_units():
+            label = canvas.create_text(legend_x + 16, legend_y, text=unit, anchor="w",
+                                       fill=MUTED, font=self._canvas_font(9), tags=("unit_legend",))
+            bounds = canvas.bbox(label)
+            width = (bounds[2] - bounds[0]) / self._zoom if bounds else len(unit) * 7
+            if legend_x > 20 and legend_x + width + 26 > self._scene_width - 20:
+                legend_x, legend_y = 20, legend_y + 22
+                canvas.coords(label, legend_x + 16, legend_y)
+            canvas.create_oval(legend_x, legend_y - 5, legend_x + 10, legend_y + 5,
+                               fill=self._unit_colors[unit], outline="", tags=("unit_legend",))
+            legend_x += 32 + width
         transfer_pairs = {flow_direction(flow) for flow in self._events
                           if parse_quantity(flow["amount"], allow_negative=True)}
         for source, target in sorted(self._directed_pairs):
@@ -775,8 +817,8 @@ class ExperimentalView(ttk.Frame):
                 distance = max(1, math.hypot(x2 - x1, y2 - y1))
                 x = x1 + (x2 - x1) * progress - (y2 - y1) / distance * spread
                 y = y1 + (y2 - y1) * progress + (x2 - x1) / distance * spread
-            radius = pulse_radius(flow["amount"], self._max_amount)
-            color = FLOW_COLORS[flow["status"]]
+            radius = pulse_radius(flow["amount"], self._max_amounts[flow["units"]])
+            color = self._unit_colors[flow["units"]]
             oval = canvas.create_oval(x - radius, y - radius, x + radius, y + radius,
                                       fill=color if quantity else BG,
                                       outline="white" if quantity else color, width=2,
@@ -988,38 +1030,45 @@ class ExperimentalView(ttk.Frame):
             self.on_select_flow(flow["flow_id"])
 
     def _node_hover_text(self, name: str) -> str:
-        unit = self.units_var.get()
-        key = (name, unit, self._index, self.basis_var.get())
+        units = self.selected_units()
+        key = (name, tuple(units), self._index, self.basis_var.get())
         if key in self._hover_node_cache:
             return self._hover_node_cache[key]
-        account = self._account_anchors.get((name.casefold(), unit))
-        lines = [f"{name} | {unit}"]
-        if account is None or account["opening_amount"] is None:
-            lines.append("Starting balance: Unknown")
-        else:
-            lines.append(f"Starting balance: {format_quantity(account['opening_amount'])} {unit}"
-                         f" | {account['opening_at']}")
-        if self._index >= 0:
-            stamp = self._groups[self._index][0]
-            balance = (ledger_balance_at(account, self._balance_flows, stamp,
-                                         BASIS[self.basis_var.get()])
-                       if account is not None else None)
-            amount = "Unknown" if balance is None else f"{format_quantity(balance)} {unit}"
-            lines.append(f"Balance after {stamp} ({self.basis_var.get()}): {amount}")
+        stamp = self._groups[self._index][0] if self._index >= 0 else None
+        if stamp:
             shown = [flow for _, flows in self._groups[:self._index + 1] for flow in flows]
             scope = "Shown through this step"
         else:
             shown = self._events
             scope = "Shown in selected period"
-        movements = [(flow_direction(flow),
-                      parse_quantity(flow["amount"], allow_negative=True).copy_abs())
-                     for flow in shown]
-        incoming = decimal_sum(quantity for (_, target), quantity in movements
-                               if target.casefold() == name.casefold())
-        outgoing = decimal_sum(quantity for (source, _), quantity in movements
-                               if source.casefold() == name.casefold())
-        lines.append(f"{scope}: In {format_quantity(incoming)} {unit}"
-                     f" | Out {format_quantity(outgoing)} {unit}")
+        lines = []
+        for unit in units:
+            account = self._account_anchors.get((name.casefold(), unit))
+            if account is None:
+                continue
+            if lines:
+                lines.append("")
+            lines.append(f"{name} | {unit}")
+            if account["opening_amount"] is None:
+                lines.append("Starting balance: Unknown")
+            else:
+                lines.append(f"Starting balance: {format_quantity(account['opening_amount'])} {unit}"
+                             f" | {account['opening_at']}")
+            if stamp:
+                balance = (ledger_balance_at(account, self._balance_flows, stamp,
+                                             BASIS[self.basis_var.get()])
+                           if account is not None else None)
+                amount = "Unknown" if balance is None else f"{format_quantity(balance)} {unit}"
+                lines.append(f"Balance after {stamp} ({self.basis_var.get()}): {amount}")
+            movements = [(flow_direction(flow),
+                          parse_quantity(flow["amount"], allow_negative=True).copy_abs())
+                         for flow in shown if flow["units"] == unit]
+            incoming = decimal_sum(quantity for (_, target), quantity in movements
+                                   if target.casefold() == name.casefold())
+            outgoing = decimal_sum(quantity for (source, _), quantity in movements
+                                   if source.casefold() == name.casefold())
+            lines.append(f"{scope}: In {format_quantity(incoming)} {unit}"
+                         f" | Out {format_quantity(outgoing)} {unit}")
         result = "\n".join(lines)
         self._hover_node_cache[key] = result
         return result

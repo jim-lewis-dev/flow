@@ -3,7 +3,7 @@ from copy import deepcopy
 from decimal import Decimal
 import unittest
 
-from flowledger.flow_motion import flow_direction, grouped_events, pulse_radius, select_events
+from flowledger.flow_motion import flow_direction, grouped_events, pulse_radius, select_events, unit_colors
 
 
 def flow(flow_id: str, when: str, amount: str = "1", units: str = "USD",
@@ -50,6 +50,30 @@ class EventSelectionTests(unittest.TestCase):
                 select_events([record], start, end, "USD", ("Complete",))
         with self.assertRaisesRegex(ValueError, "status"):
             select_events([record], "2026-10-02", "2026-10-02", "USD", ["Void"])
+
+    def test_multiple_units_share_chronology_without_combining_records(self):
+        records = [flow("water", "2026-10-02 12:00:00", "2", "L"),
+                   flow("power", "2026-10-02 12:00:00", "500", "Wh"),
+                   flow("earlier", "2026-10-01", "-3", "Wh"),
+                   flow("comment", "2026-10-03", "0", "L"),
+                   flow("unselected", "2026-10-01", "4", "USD"),
+                   flow("canceled", "2026-10-02", "5", "L", "Canceled")]
+        before = deepcopy(records)
+        events = select_events(records, "2026-10-01", "2026-10-03", ["L", "Wh", "L"],
+                               ["Complete", "Canceled"])
+        self.assertEqual([row["flow_id"] for row in events], ["earlier", "water", "power", "comment"])
+        self.assertEqual([len(group) for _, group in grouped_events(events)], [1, 2, 1])
+        self.assertEqual(select_events(records, "2026-10-01", "2026-10-03", [], "Complete"), [])
+        self.assertEqual(records, before)
+
+    def test_unit_colors_are_unique_and_independent_of_input_order(self):
+        names = [f"unit {index}" for index in range(40)]
+        colors = unit_colors(names)
+        self.assertEqual(colors, unit_colors(reversed(names)))
+        self.assertEqual(len(set(colors.values())), len(names))
+        self.assertEqual(unit_colors([]), {})
+        for value in colors.values():
+            self.assertRegex(value, r"^#[0-9A-F]{6}$")
 
     def test_grouped_midnight_and_explicit_midnight_are_one_instant(self):
         records = [flow("later", "2026-10-02 00:00:01"),

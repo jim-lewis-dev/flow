@@ -183,6 +183,7 @@ class MobileTests(unittest.TestCase):
         result=self.store.dispatch('experimental',args)
         groups=result['groups']
         self.assertEqual(result['available_units'],['L','Wh'])
+        self.assertEqual(result['units'],['Wh'])
         self.assertEqual([len(g['flows']) for g in groups],[2,1,1])
         events={f['flow_id']:f for g in groups for f in g['flows']}
         self.assertEqual(set(events),{one['flow_id'],negative['flow_id'],zero['flow_id'],pending['flow_id']})
@@ -208,19 +209,87 @@ class MobileTests(unittest.TestCase):
         self.store.dispatch('save_anchor',dict(name='Battery',units='Wh',opening_at='2026-10-01',opening_amount='100'))
         args=dict(units='Wh',basis='Confirmed',flow_ids=[outgoing['flow_id'],incoming['flow_id']],name='Battery')
         details=self.store.dispatch('experimental_details',args)
-        self.assertEqual((details['incoming'],details['outgoing']),('0.25','2.01'))
-        self.assertIsNone(details['balance'])
+        self.assertEqual((details['balances'][0]['incoming'],details['balances'][0]['outgoing']),('0.25','2.01'))
+        self.assertIsNone(details['balances'][0]['balance'])
         details=self.store.dispatch('experimental_details',{**args,'step':0})
-        self.assertEqual(details['balance'],'88.24')
+        self.assertEqual(details['balances'][0]['balance'],'88.24')
         self.assertEqual(details['at'],'2026-10-01 10:00:00')
         unknown=self.store.dispatch('experimental_details',{**args,'name':'Laptop','step':0})
-        self.assertIsNone(unknown['balance'])
-        self.assertEqual(unknown['opening_display'],'Unknown')
+        self.assertIsNone(unknown['balances'][0]['balance'])
+        self.assertEqual(unknown['balances'][0]['opening_display'],'Unknown')
         with self.assertRaisesRegex(ValueError,'current map step'):
             self.store.dispatch('experimental_details',{**args,'step':1})
         self.store.dispatch('delete_flow',{'flow_id':outgoing['flow_id']})
         result=self.store.dispatch('experimental',args)
         self.assertEqual(len(result['groups'][0]['flows']),1)
+
+    def test_experimental_multiple_units_share_timeline_with_independent_sizes_and_colors(self):
+        energy = self.add(date='2026-10-01 10', amount='1000')
+        water = self.add(date='2026-10-01 10', amount='2', units='L')
+        later = self.add(date='2026-10-03 12', amount='1', units='L', status='Pending')
+        self.add(date='2026-10-04', units='kg', amount='50')
+        self.add(date='2026-10-02', units='L', amount='9999', status='Canceled')
+        before = tuple(self.store.repo.conn.iterdump())
+        args = dict(units=['Wh', 'L', 'Wh'], basis='Including Pending')
+        result = self.store.dispatch('experimental', args)
+        self.assertEqual(result['units'], ['L', 'Wh'])
+        self.assertEqual((result['start'], result['end']), ('2026-10-01', '2026-10-03'))
+        self.assertEqual([g['date'] for g in result['groups']],
+                         ['2026-10-01 10:00:00', '2026-10-03 12:00:00'])
+        motions = {f['flow_id']: f for g in result['groups'] for f in g['flows']}
+        self.assertEqual(set(motions), {energy['flow_id'], water['flow_id'], later['flow_id']})
+        self.assertEqual(motions[energy['flow_id']]['radius'], motions[water['flow_id']]['radius'])
+        self.assertGreater(motions[water['flow_id']]['radius'], motions[later['flow_id']]['radius'])
+        self.assertNotEqual(motions[energy['flow_id']]['color'], motions[water['flow_id']]['color'])
+        self.assertEqual(motions[water['flow_id']]['color'], motions[later['flow_id']]['color'])
+        subset = self.store.dispatch('experimental', {**args, 'units':['Wh'], 'flow_ids':[energy['flow_id']]})
+        self.assertEqual(subset['groups'][0]['flows'][0]['color'], motions[energy['flow_id']]['color'])
+        self.assertEqual(tuple(self.store.repo.conn.iterdump()), before)
+
+    def test_experimental_unit_defaults_empty_selection_and_stale_choices(self):
+        self.add(units='Wh')
+        self.add(units='USD')
+        self.assertEqual(self.store.dispatch('experimental', {})['units'], ['USD'])
+        for units in ([], ['retired'], ''):
+            result = self.store.dispatch('experimental', {'units':units})
+            self.assertEqual((result['units'], result['groups'], result['nodes']), ([], [], []))
+        for units in ({'Wh': True}, [1], None):
+            with self.assertRaisesRegex(ValueError, 'Choose units'):
+                self.store.dispatch('experimental', {'units':units})
+        result = self.store.dispatch('experimental', {'units':['Wh'], 'flow_ids':[]})
+        self.assertEqual(result['available_units'], [])
+        self.assertEqual(result['units'], [])
+
+    def test_experimental_multi_unit_details_keep_balances_and_filtered_totals_separate(self):
+        self.add(date='2026-10-01 8', amount='10')
+        self.add(date='2026-10-01 8', amount='1', units='L')
+        outgoing = self.add(date='2026-10-01 10', amount='2.01')
+        incoming = self.add(date='2026-10-01 10', amount='-.25')
+        water = self.add(date='2026-10-01 10', amount='2', units='L')
+        later = self.add(date='2026-10-01 11', amount='1', units='L')
+        for unit, amount in [('Wh', '100'), ('L', '10')]:
+            self.store.dispatch('save_anchor', dict(name='Battery', units=unit,
+                opening_at='2026-10-01', opening_amount=amount))
+        args = dict(units=['Wh','L'], basis='Confirmed', name='Battery', step=0,
+                    flow_ids=[f['flow_id'] for f in [outgoing, incoming, water, later]])
+        before = tuple(self.store.repo.conn.iterdump())
+        result = self.store.dispatch('experimental_details', args)
+        balances = {item['units']: item for item in result['balances']}
+        self.assertEqual((balances['Wh']['incoming'], balances['Wh']['outgoing'], balances['Wh']['balance']),
+                         ('0.25', '2.01', '88.24'))
+        self.assertEqual((balances['L']['incoming'], balances['L']['outgoing'], balances['L']['balance']),
+                         ('0', '2', '7'))
+        self.assertEqual(result['at'], '2026-10-01 10:00:00')
+        end = self.store.dispatch('experimental_details', {**args, 'step':1})
+        self.assertEqual({item['units']: item['balance'] for item in end['balances']},
+                         {'L':'6', 'Wh':'88.24'})
+        unknown = self.store.dispatch('experimental_details', {**args, 'name':'Laptop'})
+        self.assertTrue(all(item['balance'] is None for item in unknown['balances']))
+        nodes = self.store.dispatch('experimental', args)['nodes']
+        battery = next(node for node in nodes if node['name'] == 'Battery')
+        self.assertEqual({item['units']: item['opening_amount'] for item in battery['openings']},
+                         {'L':'10', 'Wh':'100'})
+        self.assertEqual(tuple(self.store.repo.conn.iterdump()), before)
 
     def test_experimental_positions_persist_merge_and_reject_stale_dataset(self):
         self.add()

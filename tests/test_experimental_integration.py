@@ -97,10 +97,83 @@ class ExperimentalIntegrationTests(IsolatedGuiTestCase):
 
     def select_unit(self, name):
         view = self.app.experimental
-        choices = tuple(view.units_combo["values"])
-        view.units_combo.current(choices.index(name))
-        view.units_combo.event_generate("<<ComboboxSelected>>")
+        choices = view.units_list.get(0, "end")
+        view.units_list.selection_clear(0, "end")
+        view.units_list.selection_set(choices.index(name))
+        view.units_list.event_generate("<<ListboxSelect>>")
         self.pump()
+
+    def test_unit_list_uses_native_control_shift_and_keyboard_ranges(self):
+        view = self.app.experimental
+        box = view.units_list
+        timestamp = 1000
+        def click(index, state=0):
+            nonlocal timestamp
+            timestamp += 1000
+            x, y, width, height = box.bbox(index)
+            box.event_generate("<ButtonPress-1>", x=x + 5, y=y + height // 2, state=state, time=timestamp)
+            box.event_generate("<ButtonRelease-1>", x=x + 5, y=y + height // 2, state=state, time=timestamp + 1)
+            self.pump()
+        click(0)
+        click(1, 4)
+        self.assertEqual(view.selected_units(), ["USD", "kg"])
+        click(1)
+        self.assertEqual(view.selected_units(), ["kg"])
+        click(0, 1)
+        self.assertEqual(view.selected_units(), ["USD", "kg"])
+        click(0)
+        box.focus_force()
+        box.event_generate("<Shift-Down>")
+        self.pump()
+        self.assertEqual(view.selected_units(), ["USD", "kg"])
+
+    def test_multi_unit_pulses_keep_colors_sizes_and_balances_separate(self):
+        view = self.app.experimental
+        self.repo.save_account("Checking", "100", "2026-10-01", units="kg")
+        before = self.saved_state()
+        view.units_list.selection_set(0, "end")
+        view.units_list.event_generate("<<ListboxSelect>>")
+        self.pump()
+        view.next()
+        self.pump()
+        self.assertEqual(len(view._groups[0][1]), 3)
+        def oval(name):
+            fid = self.flows[name]["flow_id"]
+            return next(item for item, flow in view._pulse_items.items()
+                        if flow["flow_id"] == fid and view.canvas.type(item) == "oval")
+        first, second = oval("Midnight"), oval("Weight")
+        self.assertNotEqual(view.canvas.itemcget(first, "fill"), view.canvas.itemcget(second, "fill"))
+        a, b = view.canvas.coords(first), view.canvas.coords(second)
+        self.assertAlmostEqual(a[2] - a[0], b[2] - b[0])
+        self.assertNotEqual(a, b)
+        legend = [view.canvas.itemcget(item, "text") for item in view.canvas.find_withtag("unit_legend")
+                  if view.canvas.type(item) == "text"]
+        self.assertEqual(legend, ["USD", "kg"])
+        text = view._node_hover_text("Checking")
+        self.assertIn("89.875 USD", text)
+        self.assertIn("97.65433 kg", text)
+        self.assertIn("Out 10.125 USD", text)
+        self.assertIn("Out 2.34567 kg", text)
+        self.assertEqual(before, self.saved_state())
+
+    def test_empty_unit_selection_survives_refresh_and_undo_redo(self):
+        view = self.app.experimental
+        view.units_list.selection_set(0, "end")
+        view.units_list.event_generate("<<ListboxSelect>>")
+        self.pump()
+        view.units_list.selection_clear(0, "end")
+        view.units_list.event_generate("<<ListboxSelect>>")
+        self.pump()
+        view.refresh()
+        self.assertEqual(view.selected_units(), [])
+        self.assertEqual(view._events, [])
+        self.app.undo()
+        self.pump()
+        self.assertEqual(view.selected_units(), ["USD", "kg"])
+        self.app.redo()
+        self.pump()
+        self.assertEqual(view.selected_units(), [])
+        self.assertEqual(view._groups, [])
 
     def test_last_tab_groups_equal_instants_and_steps_with_exact_labels(self):
         view = self.app.experimental

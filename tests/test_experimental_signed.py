@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from flowledger.core import Repository
-from flowledger.experimental import BG, FLOW_COLORS, ExperimentalView
+from flowledger.experimental import BG, ExperimentalView
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "A graphical DISPLAY is required")
@@ -92,7 +92,7 @@ class SignedExperimentalTests(unittest.TestCase):
         small = self.add_flow("Small reverse", "-1")
         large = self.add_flow("Large reverse", "-100")
         before = self.prepare()
-        self.assertEqual(self.view._max_amount, 100)
+        self.assertEqual(self.view._max_amounts, {"kg": 100})
         self.assertEqual(self.view._directed_pairs, {("B", "A")})
         self.view.next()
         small_box = self.view.canvas.coords(self.oval(small["flow_id"]))
@@ -109,13 +109,13 @@ class SignedExperimentalTests(unittest.TestCase):
         comment = self.add_flow("Inspection", "0")
         self.add_flow("Later comment", "0", when="2026-10-03 12:00:00")
         before = self.prepare()
-        self.assertEqual(self.view._max_amount, 0)
+        self.assertEqual(self.view._max_amounts, {"kg": 0})
         self.assertEqual(len(self.view._groups), 2)
         self.view.jump_start()
         beginning = self.center(comment["flow_id"])
         item = self.oval(comment["flow_id"])
         self.assertEqual(self.view.canvas.itemcget(item, "fill"), BG)
-        self.assertEqual(self.view.canvas.itemcget(item, "outline"), FLOW_COLORS["Complete"])
+        self.assertEqual(self.view.canvas.itemcget(item, "outline"), self.view._unit_colors["kg"])
         self.assertEqual([self.view.canvas.itemcget(item, "arrow")
                           for item in self.view.canvas.find_withtag("edge")], ["none"])
         self.view._progress = 0.9
