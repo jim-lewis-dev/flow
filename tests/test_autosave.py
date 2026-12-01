@@ -418,23 +418,32 @@ class AutosaveTests(IsolatedGuiTestCase):
         self.assertEqual(self.app.form_feedback.get(), "Amount: Use numbers, +, -, *, /, ^ and parentheses only.")
         self.assertNotEqual(self.app.status_message.get(), "Saved")
 
-    def test_new_and_add_reset_undo_baseline_when_date_keeps_focus(self):
+    @patch("flowledger.gui.FlowApp._now", return_value="2026-12-01 14:49:01")
+    def test_new_and_add_reset_undo_baseline_when_date_keeps_focus(self, now):
         self.app.new_flow()
         date = self.app.form_widgets["date"]
         date.focus_force()
         self.pump()
+        self.app.form_vars["name"].set("Unfinished flow")
+        now.return_value = "2026-12-01 14:49:02"
         self.app.new_flow_button.invoke()
         self.pump()
-        default_date = self.app.form_vars["date"].get()
+        default_date = now.return_value
+        self.assertEqual(date.get(), default_date)
+        self.assertEqual(self.app.form_vars["name"].get(), "")
         date.delete(0, "end")
         date.insert(0, "2026-11-12")
         self.shortcut("<Control-z>", date)
         self.assertEqual(date.get(), default_date)
         for key, value in dict(units="USD", from_account="Checking", to_account="Shop", amount="33.00").items():
             self.app.form_vars[key].set(value)
+        now.return_value = "2026-12-01 14:49:03"
         self.app.save_button.invoke()
         self.pump()
         saved, = self.repo.list_flows()
+        self.assertEqual(saved["date"], default_date)
+        default_date = now.return_value
+        self.assertEqual(date.get(), default_date)
         self.assertIs(self.app.focus_get(), date)
         date.delete(0, "end")
         date.insert(0, "2026-12-13")
