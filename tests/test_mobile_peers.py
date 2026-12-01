@@ -20,7 +20,7 @@ class MobilePeerTests(unittest.TestCase):
     def phone(self, name):
         store = MobileStore(Path(self.tmp.name) / name)
         self.addCleanup(store.close)
-        store.dispatch('init', {})
+        store.dispatch('new_dataset', {'name': 'flow'})
         host = _platform()
         options = dict(cert_factory=lambda c, k: host.createIdentity(str(c), str(k))) if host else {}
         node = PeerNode(store.peers.directory, name=name, host='127.0.0.1', port=0,
@@ -65,6 +65,8 @@ class MobilePeerTests(unittest.TestCase):
         self.assertEqual(item['name'], 'flow')
         self.assertEqual(a.dataset, 'flow.sqlite3')
         local=self.flow(b,'My private entry')
+        b.close()
+        self.assertEqual(b.dispatch('init', {})['state']['dataset'], '')
         b.dispatch('peer_join',dict(item,name='flow'))
         shared_key=b.dataset
         self.assertTrue(shared_key.startswith('shared:'))

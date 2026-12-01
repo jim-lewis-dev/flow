@@ -37,7 +37,7 @@ class DateEntryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = MobileStore(Path(directory))
             try:
-                store.dispatch('init', {})
+                store.dispatch('new_dataset', {'name': 'flow'})
                 entry = dict(date='2026-11 9', name='Breakfast', from_account='Pantry',
                              to_account='Breakfast', amount='2', units='eggs',
                              status='Complete', category='Food', tags=[], notes='')

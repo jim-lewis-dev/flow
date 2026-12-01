@@ -56,6 +56,7 @@ public class DocumentFilesTest {
         provider.attachInfo(context, info);
         ShadowContentResolver.registerProviderInternal(info.authority, provider);
         restart();
+        files.request("open_dataset", new JSONObject().put("name", "flow.sqlite3"));
     }
 
     private static void write(Path path, String text) throws IOException {
@@ -67,6 +68,13 @@ public class DocumentFilesTest {
     private void restart() {
         engine = new Engine(root);
         files = new DocumentFiles(context, root, engine);
+    }
+    private JSONObject restartAndOpen() throws Exception {
+        String key = engine.key;
+        restart();
+        assertEquals("", state(files.request("init", new JSONObject())).getString("dataset"));
+        return state(files.request(key.startsWith("document:") ? "open_document" : "open_dataset",
+            new JSONObject().put(key.startsWith("document:") ? "key" : "name", key)));
     }
     private Uri document(String path, String text) throws Exception {
         Uri uri = Uri.parse("content://flow.test.documents/document/" + Uri.encode("primary:" + path));
@@ -86,7 +94,31 @@ public class DocumentFilesTest {
         return state(files.request("update_flow", new JSONObject().put("text", text)));
     }
 
-    @Test public void openingSameFileDoesNotDuplicateAndReopensLastFile() throws Exception {
+    @Test public void startupListsExistingFilesWithoutSelectingOrCreatingAndResumeKeepsOpenFile() throws Exception {
+        context.getSharedPreferences("flow-files", Context.MODE_PRIVATE).edit()
+            .putString("current", "missing.sqlite3").commit();
+        restart();
+        JSONObject startup = state(files.request("init", new JSONObject()));
+        assertEquals("", startup.getString("dataset"));
+        assertEquals(1, startup.getJSONArray("files").length());
+        assertEquals("phone-only", read(new File(root, "flow.sqlite3").toPath()));
+        assertFalse(new File(root, "missing.sqlite3").exists());
+        files.request("open_dataset", new JSONObject().put("name", "flow.sqlite3"));
+        JSONObject resumed = state(files.request("init", new JSONObject()));
+        assertEquals("flow.sqlite3", resumed.getString("dataset"));
+        assertEquals("phone-only", resumed.getString("text"));
+        files.finish();
+        assertEquals("", state(files.request("init", new JSONObject())).getString("dataset"));
+        assertEquals("phone-only", read(new File(root, "flow.sqlite3").toPath()));
+        restart();
+        assertEquals("", state(files.request("init", new JSONObject())).getString("dataset"));
+        Files.delete(new File(root, "flow.sqlite3").toPath());
+        restart();
+        assertEquals(0, state(files.request("init", new JSONObject())).getJSONArray("files").length());
+        assertFalse(new File(root, "flow.sqlite3").exists());
+    }
+
+    @Test public void openingSameFileDoesNotDuplicateAndExplicitlyReopens() throws Exception {
         Uri uri = document("Documents/flow/money.sqlite3", "desktop-original");
         JSONObject first = state(files.open(uri));
         String key = first.getString("dataset");
@@ -98,8 +130,7 @@ public class DocumentFilesTest {
         assertArrayEquals(new String[]{"flow.sqlite3"}, root.list((dir, name) -> name.endsWith(".sqlite3")));
 
         write(provider.documents.get(uri).toPath(), "new-desktop-transfer");
-        restart();
-        JSONObject reopened = state(files.request("init", new JSONObject()));
+        JSONObject reopened = restartAndOpen();
         assertEquals(key, reopened.getString("dataset"));
         assertEquals("new-desktop-transfer", reopened.getString("text"));
         assertEquals("phone-only", read(new File(root, "flow.sqlite3").toPath()));
@@ -142,8 +173,7 @@ public class DocumentFilesTest {
         assertTrue(pending.getBoolean("file_pending"));
         assertFalse(pending.getString("storage_warning").isEmpty());
         assertEquals("before", content(uri));
-        restart();
-        JSONObject reopened = state(files.request("init", new JSONObject()));
+        JSONObject reopened = restartAndOpen();
         assertEquals("phone-edit", reopened.getString("text"));
         assertTrue(reopened.getBoolean("file_pending"));
         provider.failWrites = false;
@@ -172,8 +202,7 @@ public class DocumentFilesTest {
         assertEquals("phone-edit", content(rescued));
         assertEquals("new-desktop-edit", content(original));
         assertFalse(saved.getBoolean("file_pending"));
-        restart();
-        assertEquals("recovered.sqlite3", state(files.request("init", new JSONObject())).getString("dataset_name"));
+        assertEquals("recovered.sqlite3", restartAndOpen().getString("dataset_name"));
         assertEquals("phone-edit", engine.text());
     }
 
@@ -184,8 +213,7 @@ public class DocumentFilesTest {
         assertTrue(edit("phone-edit").getBoolean("file_pending"));
         provider.partialFailure = false;
         assertThrows(IOException.class, () -> files.request("retry_save", new JSONObject()));
-        restart();
-        JSONObject reopened = state(files.request("init", new JSONObject()));
+        JSONObject reopened = restartAndOpen();
         assertEquals("phone-edit", reopened.getString("text"));
         assertTrue(reopened.getBoolean("file_pending"));
         assertEquals("partial", content(uri));
@@ -199,8 +227,7 @@ public class DocumentFilesTest {
         // Simulate write success followed by process death before clearing dirty.
         write(provider.documents.get(uri).toPath(), "phone-edit");
         provider.failWrites = false;
-        restart();
-        JSONObject reopened = state(files.request("init", new JSONObject()));
+        JSONObject reopened = restartAndOpen();
         assertEquals("phone-edit", reopened.getString("text"));
         assertFalse(reopened.getBoolean("file_pending"));
         assertEquals("phone-edit", content(uri));
@@ -210,8 +237,7 @@ public class DocumentFilesTest {
         Uri uri = document("Documents/money.sqlite3", "before");
         String key = state(files.open(uri)).getString("dataset");
         provider.failReads = true;
-        restart();
-        JSONObject reopened = state(files.request("init", new JSONObject()));
+        JSONObject reopened = restartAndOpen();
         assertEquals(key, reopened.getString("dataset"));
         assertEquals("before", reopened.getString("text"));
         assertFalse(reopened.getString("storage_warning").isEmpty());
@@ -228,8 +254,7 @@ public class DocumentFilesTest {
         assertEquals("Local - on this phone", joined.getString("file_location"));
         edit("queued-local-edit");
         assertEquals("manual-file", content(uri));
-        restart();
-        JSONObject reopened = state(files.request("init", new JSONObject()));
+        JSONObject reopened = restartAndOpen();
         assertEquals("shared.sqlite3", reopened.getString("dataset"));
         assertEquals("queued-local-edit", reopened.getString("text"));
     }
@@ -323,9 +348,11 @@ public class DocumentFilesTest {
         }
         @Override public JSONObject call(String action, JSONObject args) throws Exception {
             if ("init".equals(action) && current == null && key == null) {
-                name = args.optString("dataset", "flow.sqlite3");
+                name = args.optString("dataset", "");
                 if (name.isEmpty()) key = "";
                 else select(new File(root, name), name, name);
+            } else if ("close_dataset".equals(action)) {
+                current = null; key = name = "";
             } else if ("delete_dataset".equals(action)) {
                 File target = new File(root, args.getString("name"));
                 Files.delete(target.toPath());

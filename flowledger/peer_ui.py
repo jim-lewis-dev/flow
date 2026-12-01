@@ -39,13 +39,19 @@ def copy_path(name):
     return target
 
 
-def open_copy(path, dataset):
+def checked_copy(path, dataset):
+    """Validate the registered copy without writing or starting another window."""
     path = Path(path).resolve(strict=True)
     if not path.is_file():
         raise ValueError("The local copy is no longer at this location.")
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.15)) as conn:
         if peer_store.dataset(SimpleNamespace(conn=conn)) != dataset:
             raise ValueError("A different file is now at the saved location.")
+    return path
+
+
+def open_copy(path, dataset):
+    path = checked_copy(path, dataset)
     subprocess.Popen([sys.executable, "-m", "flowledger", "--db", str(path)],
                      cwd=Path(__file__).resolve().parents[1], start_new_session=True)
 
@@ -119,8 +125,9 @@ class _Worker:
 
 
 class PeerController:
-    def __init__(self, app):
+    def __init__(self, app, *, on_open=None):
         self.app, self.worker = app, _Worker()
+        self.on_open = on_open
         self.state = {}
         self.remote = []
         self._scan_on_show = False
@@ -180,7 +187,7 @@ class PeerController:
                 break
             self.pending = None
             self.state = state
-            if state.get("name"):
+            if state.get("name") and self.app.repo is not None:
                 self.app.repo.peer_origin = state["name"]
             if action not in ("status", "nearby_poll") or error:
                 self.error = error
@@ -218,7 +225,8 @@ class PeerController:
                     self.remote = []
                     self.notice.set("Device removed.")
                 elif action == "join":
-                    self.notice.set("Joined. Opening the local copy in a new Flow window.")
+                    self.notice.set("Joined. Opening the local copy." if self.on_open else
+                                    "Joined. Opening the local copy in a new Flow window.")
                     joined = next((f for f in state.get("files", ()) if f["path"] == value), None)
                     if joined:
                         self._open(value, joined["dataset"])
@@ -241,8 +249,8 @@ class PeerController:
                 self._submit("nearby_poll")
             try:
                 repo = self.app.repo
-                version = repo.conn.execute("PRAGMA data_version").fetchone()[0]
-                if force or version != self.version:
+                version = repo.conn.execute("PRAGMA data_version").fetchone()[0] if repo is not None else None
+                if repo is not None and (force or version != self.version):
                     dataset = peer_store.dataset(repo)
                     if dataset:
                         if repo.sync is None:
@@ -269,7 +277,9 @@ class PeerController:
 
     def _open(self, path, dataset):
         try:
-            if Path(path).resolve() == Path(self.app.repo.path).resolve():
+            if self.on_open is not None:
+                self.on_open(checked_copy(path, dataset), dataset)
+            elif self.app.repo is not None and Path(path).resolve() == Path(self.app.repo.path).resolve():
                 self.notice.set("This file is already open in this window.")
             else:
                 open_copy(path, dataset)
@@ -277,6 +287,8 @@ class PeerController:
             self.error = str(exc)
 
     def local_entry(self):
+        if self.app.repo is None:
+            return None
         return next((f for f in self.state.get("files", ())
                      if f["dataset"] == self.dataset and f["path"] == self.app.repo.path), None)
 
@@ -294,11 +306,16 @@ class PeerController:
             book.add(frame, text=name)
             frame.columnconfigure(0, weight=1)
         f = self.files
-        ttk.Label(f, textvariable=self.file_label, wraplength=590).grid(row=0, sticky="w")
+        current = ttk.Label(f, textvariable=self.file_label, wraplength=590)
+        current.grid(row=0, sticky="w")
         bar = ttk.Frame(f)
         bar.grid(row=1, sticky="ew", pady=(8, 15))
         ttk.Label(bar, text="Shared name").pack(side="left")
-        self.shared_name.set(database_name(Path(self.app.repo.path).name))
+        if self.app.repo is not None:
+            self.shared_name.set(database_name(Path(self.app.repo.path).name))
+        else:
+            current.grid_remove()
+            bar.grid_remove()
         self.name_entry = ttk.Entry(bar, textvariable=self.shared_name, width=24)
         self.name_entry.pack(side="left", padx=7)
         self.share_button = ttk.Button(bar, text="Share this file", command=self._share)
@@ -482,7 +499,7 @@ class PeerController:
             self._submit("share", self.app.repo.path, database_name(self.shared_name.get().strip()))
 
     def can_share(self):
-        return not self.app.demo and self.app.repo.path != ":memory:"
+        return not self.app.demo and self.app.repo is not None and self.app.repo.path != ":memory:"
 
     def _rows(self):
         rows = {}
@@ -525,9 +542,10 @@ class PeerController:
         state = "disabled" if busy else "normal"
         local = self.local_entry()
         can_share = self.can_share()
-        self.file_label.set(("Shared as " + database_name(local["name"]) if local else
-                             "Peer file | Not offered from this location" if self.dataset else
-                             "Demo | Device sharing is off" if self.app.demo else "This file is local only") + "\n" + file_location(self.app.repo.path))
+        if self.app.repo is not None:
+            self.file_label.set(("Shared as " + database_name(local["name"]) if local else
+                                 "Peer file | Not offered from this location" if self.dataset else
+                                 "Demo | Device sharing is off" if self.app.demo else "This file is local only") + "\n" + file_location(self.app.repo.path))
         if local:
             self.shared_name.set(database_name(local["name"]))
         self.name_entry.configure(state="normal" if can_share and not local and not busy else "disabled")

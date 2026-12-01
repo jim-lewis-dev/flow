@@ -15,7 +15,7 @@ class MobileTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.store = MobileStore(self.root / 'phone')
-        self.store.dispatch('init', {})
+        self.store.dispatch('new_dataset', {'name': 'flow'})
 
     def tearDown(self):
         self.store.close()
@@ -30,6 +30,37 @@ class MobileTests(unittest.TestCase):
 
     def add(self, **changes):
         return self.store.dispatch('add_flow', {'flow': self.record(**changes)})['record']
+
+    def test_startup_lists_files_without_opening_or_creating_and_resume_keeps_selection(self):
+        original = self.add()
+        target = self.store.path('flow')
+        self.store.close()
+        before = target.read_bytes()
+        state = self.store.dispatch('init', {})['state']
+        self.assertEqual(state['dataset'], '')
+        self.assertEqual(state['datasets'], ['flow.sqlite3'])
+        self.assertIsNone(self.store.repo)
+        self.assertEqual(target.read_bytes(), before)
+        self.store.dispatch('open_dataset', {'name': 'flow'})
+        repo = self.store.repo
+        resumed = self.store.dispatch('init', {})['state']
+        self.assertIs(self.store.repo, repo)
+        self.assertEqual(resumed['dataset'], 'flow.sqlite3')
+        self.assertEqual(resumed['flows'][0]['flow_id'], original['flow_id'])
+        closed = self.store.dispatch('close_dataset', {})['state']
+        self.assertEqual(closed['dataset'], '')
+        self.assertIsNone(self.store.repo)
+        self.assertTrue(target.exists())
+
+        empty = MobileStore(self.root / 'empty-phone')
+        self.addCleanup(empty.close)
+        self.assertEqual(empty.dispatch('init', {})['state']['datasets'], [])
+        self.assertFalse(empty.path('flow').exists())
+        with self.assertRaisesRegex(ValueError, 'Open or create'):
+            empty.dispatch('add_flow', {'flow': self.record()})
+        created = empty.dispatch('new_dataset', {'name': 'energy'})['state']
+        self.assertEqual(created['dataset'], 'energy.sqlite3')
+        self.assertEqual(created['datasets'], ['energy.sqlite3'])
 
     def test_required_hint_and_arithmetic_precision(self):
         self.assertEqual(required_hint({}), 'Date, To, From, Amount, and Units required')

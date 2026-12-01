@@ -44,7 +44,7 @@ final class DocumentFiles {
         this.root = root;
         this.engine = engine;
         prefs = context.getSharedPreferences("flow-files", Context.MODE_PRIVATE);
-        current = prefs.getString("current", "flow.sqlite3");
+        current = "";
     }
 
     private JSONObject records() throws Exception {
@@ -64,8 +64,6 @@ final class DocumentFiles {
     private static boolean external(String key) { return key != null && key.startsWith("document:"); }
     private void selected(String key) throws Exception {
         current = key;
-        if (!prefs.edit().putString("current", key).commit())
-            throw new IOException("Could not remember the selected file.");
     }
     private JSONObject checked(String action, JSONObject args) throws Exception {
         JSONObject result = engine.call(action, args);
@@ -122,25 +120,15 @@ final class DocumentFiles {
     }
 
     private void initialize() throws Exception {
-        if (external(current)) {
-            JSONObject record = document(current);
-            try { load(current, record); }
-            catch (Exception error) {
-                checked("open_document", cacheArgs(current, record));
-                warning = "Could not reopen " + record.getString("name") + ". Showing the phone working file. " + error.getMessage();
-            }
-        } else {
-            JSONObject result = engine.call("init", new JSONObject().put("dataset", current));
-            if (!result.getBoolean("ok")) {
-                String[] names = root.list((dir, name) -> !name.startsWith(".") && name.endsWith(".sqlite3"));
-                if (names == null || names.length == 0) throw new IOException(result.getString("error"));
-                Arrays.sort(names);
-                checked("open_dataset", new JSONObject().put("name", names[0]));
-                warning = "The previous file is unavailable. Opened " + names[0] + ".";
-                selected(names[0]);
-            }
-        }
+        checked("init", new JSONObject());
         ready = true;
+    }
+
+    void finish() throws Exception {
+        checked("close_dataset", new JSONObject());
+        current = "";
+        warning = "";
+        ready = false;
     }
 
     private JSONObject cacheArgs(String key, JSONObject record) throws Exception {
@@ -175,7 +163,15 @@ final class DocumentFiles {
     private JSONObject openRemembered(String key) throws Exception {
         if (!external(key)) throw new IOException("Choose a file from Files.");
         flush();
-        return decorate(load(key, document(key)));
+        JSONObject record = document(key);
+        JSONObject response;
+        try { response = load(key, record); }
+        catch (Exception error) {
+            response = checked("open_document", cacheArgs(key, record));
+            selected(key);
+            warning = "Could not open " + record.getString("name") + ". Showing the phone working file. " + error.getMessage();
+        }
+        return decorate(response);
     }
 
     JSONObject open(Uri uri) throws Exception {

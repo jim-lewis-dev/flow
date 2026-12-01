@@ -20,7 +20,7 @@ cd flow
 ./flow --demo
 ```
 
-The demo uses a separate database. Run `./flow` for your own records. **Esc** leaves fullscreen; terminal **Ctrl+C** exits.
+The demo uses a separate database. Run `./flow` to choose or create your own file. **Esc** leaves fullscreen; terminal **Ctrl+C** exits.
 
 The installer checks dependencies and links `~/.local/bin/flow` to this project. Keep the project folder in place. If that directory is not on your PATH, follow the command the installer prints; `./flow` always works from the project directory.
 
@@ -149,7 +149,9 @@ flow energy
 flow /path/to/travel.sqlite3
 ```
 
-`flow money` looks for `money.sqlite3` in the current directory, then in `~/.local/share/flowledger`, creating it there if needed. Names are case-sensitive on Linux. Explicit paths are used directly. Without a name, Flow opens `flow.sqlite3` in that default directory. `$XDG_DATA_HOME`, if set, replaces `~/.local/share`.
+Without an argument, `flow` opens a file chooser. Local and Shared labels distinguish files with the same name. Existing shared copies open offline; joining a new shared file requires a reachable paired device. Choose **New file** to create a database or **Open file** to browse elsewhere.
+
+`flow money` looks for `money.sqlite3` in the current directory, then in `~/.local/share/flowledger`, creating it there if needed. Names are case-sensitive on Linux. Explicit paths are used directly. `$XDG_DATA_HOME`, if set, replaces `~/.local/share`.
 
 The app displays database names without their file extension. Existing files keep their names and locations on disk.
 
@@ -159,7 +161,7 @@ Under **Sync**, pair devices, share a file, and join it on the others. Each devi
 
 Sharing a standalone file registers that file in place. Joining someone else's file creates a separate local copy. A standalone `Money` and a joined `Money` can coexist; matching names do not connect them. Sharing follows the file's dataset identity, not the command used to open it.
 
-To reopen a joined file, select it under **Sync > Shared files > Open local copy**, or use its path:
+To reopen a joined file, choose it on the startup screen, select **Sync > Shared files > Open local copy**, or use its path:
 
 ```bash
 flow "$HOME/.local/share/flowledger/shared/Money.sqlite3"

@@ -55,3 +55,18 @@
 #nearby-stop{margin-top:8px}
 
 #peer-status{white-space:pre-line}
+
+/* File selection uses the same list and actions as the Files tab. */
+.file-picker .history,.file-picker .bottom-nav,.file-picker .current-file,.file-picker #save-as,.file-picker .share-current,.file-picker #peer-file-state,.file-picker .file-help,.file-picker .delete-dataset{display:none}
+.file-picker #files{max-width:560px;padding-top:26px;padding-bottom:24px}
+#file-picker-hint{margin:0 0 20px}
+.file-name-line{display:flex;align-items:center;gap:9px}
+.file-name-line>span{font-weight:600}
+.file-kind{font-size:10px;font-weight:600;letter-spacing:.2px;background:#f0f2ed;border:1px solid var(--line);border-radius:5px;padding:1px 6px;white-space:nowrap;color:var(--muted)}
+.file-kind.shared{background:var(--pale);color:var(--green);border-color:#c6d5c3}
+.file-picker .dataset-item{padding:14px}
+.file-picker .sync-panel{padding:14px;margin:22px 0 14px}
+.file-picker .sync-panel>h2{margin-top:0}
+.file-picker .sync-panel>details{margin:13px 0}
+.file-picker #notice{bottom:16px}
+.current-file{margin-top:16px}
