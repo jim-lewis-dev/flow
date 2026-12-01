@@ -329,7 +329,7 @@ class _Projection:
                 key = row['tag_key']
                 require('tags', [key], {'tag_key': key, 'name': key})
         for entity in list(rows.values()):
-            if entity['table'] in ('account_positions', 'account_balances'):
+            if entity['table'] in ('account_positions', 'unit_map_positions', 'account_balances'):
                 key = entity['key'][0]
                 require('accounts', [key], {'account_key': key, 'name': key})
         return rows, [], versions

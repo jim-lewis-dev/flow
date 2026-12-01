@@ -196,8 +196,11 @@ for each resource.
 - Tap an account for incoming and outgoing totals and its balance at that time.
   Tap a moving flow for its record details.
 
-Account positions save in the database and travel with an exported file. Moving
-nodes changes the layout, not the flows. Canceled records are excluded; negative
+Each selected unit set remembers its own account positions in the database,
+regardless of selection order. New combinations start with your existing
+arrangement. Layouts travel with an exported file and sync between updated peers.
+Pan and zoom beyond the original canvas; **Fit** brings all accounts back into view.
+Moving nodes changes the layout, not the flows. Canceled records are excluded; negative
 quantities travel in the reverse direction. Selected units share one timeline;
 their quantities are never added together.
 

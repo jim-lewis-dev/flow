@@ -79,7 +79,7 @@ class ExperimentalIntegrationTests(IsolatedGuiTestCase):
     def saved_state(self):
         # Layout may change; flows, anchors, vocabulary and audit must not.
         records = tuple(line for line in self.repo.conn.iterdump()
-                        if not line.startswith('INSERT INTO "account_positions"'))
+                        if not line.startswith(('INSERT INTO "account_positions"', 'INSERT INTO "unit_map_positions"')))
         return tuple(self.repo.list_flows()), records
 
     def visible_names(self):
@@ -616,15 +616,15 @@ class ExperimentalIntegrationTests(IsolatedGuiTestCase):
         self.pump()
         moved = tuple(view._positions["Checking"])
         self.assertNotEqual(moved, original)
-        self.assertEqual(self.repo.load_map_positions()["Checking"], moved)
+        self.assertEqual(self.repo.load_map_positions(["USD"])["Checking"], moved)
         self.app.undo()
         self.pump()
         self.assertEqual(tuple(view._positions["Checking"]), original)
-        self.assertEqual(self.repo.load_map_positions()["Checking"], original)
+        self.assertEqual(self.repo.load_map_positions(["USD"])["Checking"], original)
         self.app.redo()
         self.pump()
         self.assertEqual(tuple(view._positions["Checking"]), moved)
-        self.assertEqual(self.repo.load_map_positions()["Checking"], moved)
+        self.assertEqual(self.repo.load_map_positions(["USD"])["Checking"], moved)
         self.app.show_view("charts")
         self.app.show_view("experimental")
         self.pump()
@@ -693,12 +693,104 @@ class ExperimentalIntegrationTests(IsolatedGuiTestCase):
         self.app.undo()
         self.pump()
         self.assertIsNone(self.repo.get_account("New account"))
-        self.assertNotIn("New account", self.repo.load_map_positions())
+        self.assertNotIn("New account", self.repo.load_map_positions(["USD"]))
         self.assertEqual(view._positions["New account"], (1.25, -.2))
         self.app.redo()
         self.pump()
         self.assertIsNotNone(self.repo.get_account("New account"))
-        self.assertEqual(self.repo.load_map_positions()["New account"], (1.25, -.2))
+        self.assertEqual(self.repo.load_map_positions(["USD"])["New account"], (1.25, -.2))
+
+    def test_unit_sets_keep_independent_layouts_through_selection_undo_and_reopen(self):
+        import tkinter as tk
+        from flowledger.experimental import ExperimentalView
+
+        view = self.app.experimental
+        def choose(units):
+            view.units_list.selection_clear(0, "end")
+            for index, unit in enumerate(view.units_list.get(0, "end")):
+                if unit in units:
+                    view.units_list.selection_set(index)
+            view.units_list.event_generate("<<ListboxSelect>>")
+            self.pump()
+
+        def move(point):
+            before = view.get_state()
+            view._positions["Checking"] = point
+            view._draw_scene()
+            self.assertTrue(view._save_positions(before))
+            view._notify(before, "Move Checking in flow map")
+
+        move((.2, .3))
+        choose(["USD", "kg"])
+        move((2.5, -1.5))
+        choose(["kg"])
+        move((-.7, .9))
+        layouts = self.repo.load_map_layouts()
+        choose(["USD", "kg"])
+        self.assertEqual(view._positions["Checking"], (2.5, -1.5))
+        self.app.undo()
+        self.pump()
+        self.assertEqual(view.selected_units(), ["kg"])
+        self.assertEqual(view._positions["Checking"], (-.7, .9))
+        self.app.redo()
+        self.pump()
+        self.assertEqual(view.selected_units(), ["USD", "kg"])
+        self.assertEqual(view._positions["Checking"], (2.5, -1.5))
+        self.assertEqual(self.repo.load_map_layouts(), layouts)
+        choose(["USD"])
+        self.assertEqual(view._positions["Checking"], (.2, .3))
+
+        # A new view must load the same set even when supplied in another order.
+        reopened = Repository(self.repo.path)
+        window = tk.Toplevel(self.app)
+        fresh = ExperimentalView(window, reopened, reopened.list_flows, lambda _: None)
+        fresh.pack(fill="both", expand=True)
+        try:
+            fresh.refresh()
+            fresh.put_state({**fresh.get_view_state(), "units": ["kg", "USD"]})
+            self.pump()
+            self.assertEqual(fresh.selected_units(), ["USD", "kg"])
+            self.assertEqual(fresh._positions["Checking"], (2.5, -1.5))
+            self.assertEqual(reopened.load_map_layouts(), layouts)
+        finally:
+            fresh.close()
+            window.destroy()
+            reopened.close()
+
+    def test_zoom_past_old_limits_and_pan_into_empty_space(self):
+        from types import SimpleNamespace
+        view, canvas = self.app.experimental, self.app.experimental.canvas
+        original = dict(view._positions)
+        x, y = canvas.winfo_width() // 2, canvas.winfo_height() // 2
+        for target in (.01, 32, .001, 1):
+            anchor = (canvas.canvasx(x) / view._zoom, canvas.canvasy(y) / view._zoom)
+            view._zoom_at(target / view._zoom, x, y)
+            self.pump()
+            self.assertAlmostEqual(view._zoom, target)
+            self.assertAlmostEqual(canvas.canvasx(x) / target, anchor[0], delta=2 / target)
+            self.assertAlmostEqual(canvas.canvasy(y) / target, anchor[1], delta=2 / target)
+            self.assertEqual(view._positions, original)
+        # The background can be dragged well beyond every existing account.
+        view._draw_scene(viewport=(100000, -100000))
+        before = view.get_state()
+        view._pointer_down(SimpleNamespace(x=20, y=20))
+        view._pointer_drag(SimpleNamespace(x=600, y=500))
+        view._pointer_up(SimpleNamespace(x=600, y=500))
+        self.pump()
+        self.assertLess(view.get_state()["viewport"][0], before["viewport"][0] - 500)
+        self.assertLess(view.get_state()["viewport"][1], before["viewport"][1] - 400)
+        self.app.undo()
+        self.pump()
+        self.assertEqual(view.get_state(), before)
+        view._fit_scene()
+        self.pump()
+        self.assertEqual(view._positions, original)
+        for item in view._node_items:
+            left, top, right, bottom = canvas.bbox(item)
+            self.assertGreaterEqual(left - canvas.canvasx(0), -2)
+            self.assertGreaterEqual(top - canvas.canvasy(0), -2)
+            self.assertLessEqual(right - canvas.canvasx(0), canvas.winfo_width() + 2)
+            self.assertLessEqual(bottom - canvas.canvasy(0), canvas.winfo_height() + 2)
 
     def test_layout_save_error_is_visible_without_changing_flow_records(self):
         view = self.app.experimental

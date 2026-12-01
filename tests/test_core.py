@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import uuid
 
-from flowledger.core import Repository, balance_at, normalize_date, normalize_flow_date, timeline, ledger_balance_at, ledger_timeline
+from flowledger.core import Repository, balance_at, normalize_date, normalize_flow_date, timeline, ledger_balance_at, ledger_timeline, map_unit_key
 from flowledger.exchange import commit_import, export_flows, preview_import, read_import
 
 
@@ -317,6 +317,67 @@ class MapPositionTests(unittest.TestCase):
         self.assertEqual(self.repo.load_map_positions(), positions)
         self.assertEqual((self.repo.list_flows(), self.repo.list_accounts(), self.repo.history()),
                          (flows, accounts, audit))
+
+    def test_unit_sets_are_order_independent_and_keep_separate_layouts(self):
+        original = {"A": (0.2, 0.3), "B": (0.7, 0.6)}
+        first = {"A": (-20.0, 40.0), "B": (15.0, -10.0)}
+        second = {"A": (2.0, 3.0)}
+        self.repo.save_map_positions(original)
+        self.assertEqual(self.repo.load_map_positions(["USD", "kg"]), original)
+        changes = self.repo.conn.total_changes
+        self.repo.save_map_positions(original, ["kg", "USD"])
+        self.assertEqual(self.repo.conn.total_changes, changes)
+        self.assertEqual(self.repo.load_map_layouts(), {})
+        self.repo.save_map_positions(first, ["USD", "kg", "USD"])
+        self.repo.save_map_positions(second, ["kg"])
+        self.assertEqual(self.repo.load_map_positions(["kg", "USD"]), first)
+        self.assertEqual(self.repo.load_map_positions(["kg"]), second)
+        self.assertEqual(self.repo.load_map_positions(["usd", "kg"]), original)
+        self.assertEqual(self.repo.load_map_positions([]), original)
+        self.assertEqual(self.repo.load_map_positions(), original)
+        self.assertEqual(self.repo.load_map_layouts(),
+                         {map_unit_key(["kg", "USD"]): first, map_unit_key(["kg"]): second})
+        changes = self.repo.conn.total_changes
+        self.repo.save_map_positions(first, ["kg", "USD"])
+        self.assertEqual(self.repo.conn.total_changes, changes)
+        self.assertNotEqual(map_unit_key(["A,B", "C"]), map_unit_key(["A", "B,C"]))
+        self.assertNotEqual(map_unit_key([]), map_unit_key(["[]"]))
+
+    def test_unit_layouts_roundtrip_backup_restore_and_undo_independently(self):
+        from flowledger.history import SessionHistory
+        before = (self.repo.list_flows(), self.repo.list_accounts(), self.repo.history())
+        self.repo.save_map_positions({"A": (1, 2)}, ["kg"])
+        self.repo.save_map_positions({"A": (3, 4)}, ["USD", "kg"])
+        self.repo.close()
+        self.repo = Repository(self.path)
+        self.assertEqual(self.repo.load_map_positions(["kg"]), {"A": (1.0, 2.0)})
+        backup = self.path.with_name("unit-layout-backup.sqlite3")
+        self.repo.backup(backup)
+        self.repo.save_map_positions({"A": (5, 6)}, ["kg"])
+        self.repo.restore(backup)
+        history = SessionHistory(self.repo)
+        try:
+            history.perform("Move account", lambda: self.repo.save_map_positions({"A": (7, 8)}, ["kg"]))
+            history.undo()
+            self.assertEqual(self.repo.load_map_positions(["kg"]), {"A": (1.0, 2.0)})
+            history.redo()
+            self.assertEqual(self.repo.load_map_positions(["kg"]), {"A": (7.0, 8.0)})
+            self.assertEqual(self.repo.load_map_positions(["kg", "USD"]), {"A": (3.0, 4.0)})
+            self.assertEqual((self.repo.list_flows(), self.repo.list_accounts(), self.repo.history()), before)
+        finally:
+            history.close()
+
+    def test_invalid_unit_layouts_leave_all_sets_unchanged(self):
+        self.repo.save_map_positions({"A": (1, 2)}, ["kg"])
+        layouts = self.repo.load_map_layouts()
+        for units in (["kg", ""], ["kg", None], ["kg", 2], ["kg", "bad\x00name"], 12):
+            with self.subTest(units=units), self.assertRaises(ValueError):
+                self.repo.save_map_positions({"A": (3, 4)}, units)
+            self.assertEqual(self.repo.load_map_layouts(), layouts)
+        for positions in ({"Missing": (1, 2)}, {"A": (float("inf"), 2)}, {"A": (True, 2)}):
+            with self.subTest(positions=positions), self.assertRaises(ValueError):
+                self.repo.save_map_positions(positions, ["kg"])
+            self.assertEqual(self.repo.load_map_layouts(), layouts)
 
     def test_invalid_layouts_are_atomic_and_never_create_accounts(self):
         self.repo.save_map_positions({"A": (0.2, 0.3)})

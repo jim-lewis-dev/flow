@@ -19,6 +19,7 @@ window.FlowExperimental = class {
     this.generation = 0;
     this.detailGeneration = 0;
     this.data = null;
+    this.loadedDataset = null;
     this.key = '';
     this.dateEdited = false;
     this.index = -1;
@@ -117,6 +118,9 @@ window.FlowExperimental = class {
     this.generation++;
     this.detailGeneration++;
     this.data = null;
+    this.loadedDataset = null;
+    this.gesture = null;
+    this.pointers.clear();
     this.key = '';
     this.loading = false;
     this.loadError = false;
@@ -193,7 +197,7 @@ window.FlowExperimental = class {
     if (this.gesture || this.pendingSaves) { this.reloadNeeded = true; return; }
     this.reloadNeeded = false;
     const args = this.args();
-    const key = JSON.stringify([state.dataset, this.getFlows(), state.accounts, state.map_positions, args]);
+    const key = JSON.stringify([state.dataset, this.getFlows(), state.accounts, state.map_positions, state.map_layouts, args]);
     if (!force && key === this.key) { this.draw(); return; }
     const generation = ++this.generation;
     const oldDate = this.groups()[this.index]?.date;
@@ -208,6 +212,7 @@ window.FlowExperimental = class {
       this.key = key;
       this.loadError = false;
       this.data = data;
+      this.loadedDataset = state.dataset;
       this.requestArgs = {...args, units:data.units};
       this.selectedUnits = data.available_units.length || this.selectedUnits !== null ? new Set(data.units) : null;
       this.renderUnits();
@@ -239,18 +244,26 @@ window.FlowExperimental = class {
     if (!nodes.length) return;
     const xs = nodes.map(node => node.x * 1000), ys = nodes.map(node => node.y * 510);
     const loX = Math.min(...xs), hiX = Math.max(...xs), loY = Math.min(...ys), hiY = Math.max(...ys);
-    const scale = Math.min(1.5, Math.max(.02, Math.min((width - 136) / Math.max(100, hiX - loX),
-                                                  (height - 100) / Math.max(100, hiY - loY))));
-    this.camera = {scale, x:width / 2 - (loX + hiX) / 2 * scale,
-                          y:height / 2 - (loY + hiY) / 2 * scale};
+    const scale = Math.min(1.5, Math.max(1, width - 136) / Math.max(100, hiX - loX),
+                                Math.max(1, height - 100) / Math.max(100, hiY - loY));
+    this.setCamera({scale, x:width / 2 - (loX / 2 + hiX / 2) * scale,
+                          y:height / 2 - (loY / 2 + hiY / 2) * scale});
     this.lastSize = {width, height};
   }
 
   zoomAt(point, scale) {
     const before = this.world(point);
-    this.camera.scale = Math.max(.01, Math.min(6, scale));
-    this.camera.x = point.x - before.x * this.camera.scale;
-    this.camera.y = point.y - before.y * this.camera.scale;
+    this.setCamera({scale, x:point.x - before.x * scale, y:point.y - before.y * scale});
+  }
+
+  setCamera(camera) {
+    // Stop only at numerical overflow or underflow, not a fixed zoom limit.
+    if (!(camera.scale > 0) || !Number.isFinite(1 / camera.scale) ||
+        !Object.values(camera).every(Number.isFinite)) return;
+    if ((this.data?.nodes || []).some(node =>
+      !Number.isFinite(node.x * 1000 * camera.scale + camera.x) ||
+      !Number.isFinite(node.y * 510 * camera.scale + camera.y))) return;
+    this.camera = camera;
   }
 
   seek(index) {
@@ -434,7 +447,7 @@ window.FlowExperimental = class {
     this.svg.setPointerCapture(event.pointerId);
     this.pointers.set(event.pointerId, point);
     if (this.pointers.size === 2) {
-      if (this.gesture?.node && this.gesture.moved) this.saveNode(this.gesture.node, this.gesture.storedPosition);
+      if (this.gesture?.node && this.gesture.moved) this.saveNode(this.gesture.node, this.gesture.storedPosition, this.gesture.context);
       const [a, b] = [...this.pointers.values()], center = {x:(a.x+b.x)/2, y:(a.y+b.y)/2};
       this.gesture = {pinch:true, distance:Math.max(10, Math.hypot(b.x-a.x,b.y-a.y)),
         scale:this.camera.scale, anchor:this.world(center), moved:true};
@@ -458,7 +471,8 @@ window.FlowExperimental = class {
     if (node || flowId) this.pause();
     this.gesture = {start:point, previous:point, node, flowId, moved:false,
       original:node ? {x:node.x, y:node.y} : null,
-      storedPosition:node ? (this.getState()?.map_positions?.[node.name] ?? null) : null, camera:{...this.camera}};
+      storedPosition:node ? (this.data?.positions?.[node.name] ?? null) : null,
+      context:{dataset:this.loadedDataset, units:[...(this.data?.units || [])]}, camera:{...this.camera}};
   }
 
   pointerMove(event) {
@@ -470,19 +484,18 @@ window.FlowExperimental = class {
     if (g.pinch && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()], center = {x:(a.x+b.x)/2, y:(a.y+b.y)/2};
       const distance = Math.max(10, Math.hypot(b.x-a.x,b.y-a.y));
-      this.camera.scale = Math.max(.01, Math.min(6, g.scale * distance / g.distance));
-      this.camera.x = center.x - g.anchor.x * this.camera.scale;
-      this.camera.y = center.y - g.anchor.y * this.camera.scale;
+      const scale = g.scale * distance / g.distance;
+      this.setCamera({scale, x:center.x - g.anchor.x * scale, y:center.y - g.anchor.y * scale});
     } else if (!g.pinch) {
       const dx = point.x - g.start.x, dy = point.y - g.start.y;
       if (Math.hypot(dx,dy) > 5) g.moved = true;
       if (!g.moved) return;
       if (g.node) {
-        g.node.x = g.original.x + dx / this.camera.scale / 1000;
-        g.node.y = g.original.y + dy / this.camera.scale / 510;
+        const x = g.original.x + dx / this.camera.scale / 1000;
+        const y = g.original.y + dy / this.camera.scale / 510;
+        if (Number.isFinite(x) && Number.isFinite(y)) { g.node.x = x; g.node.y = y; }
       } else {
-        this.camera.x = g.camera.x + dx;
-        this.camera.y = g.camera.y + dy;
+        this.setCamera({...this.camera, x:g.camera.x + dx, y:g.camera.y + dy});
       }
     }
     this.draw();
@@ -501,7 +514,7 @@ window.FlowExperimental = class {
       return;
     }
     this.gesture = null;
-    if (g.node && g.moved) this.saveNode(g.node, g.storedPosition);
+    if (g.node && g.moved) this.saveNode(g.node, g.storedPosition, g.context);
     else if (!canceled && !g.moved) {
       if (g.node) this.showNode(g.node.name);
       else if (g.flowId) {
@@ -512,11 +525,12 @@ window.FlowExperimental = class {
     if (this.reloadNeeded && !this.pendingSaves) this.load();
   }
 
-  async saveNode(node, baseline = null) {
-    const dataset = this.getState()?.dataset;
+  async saveNode(node, baseline = null, context) {
+    const {dataset, units} = context;
+    if (dataset !== this.getState()?.dataset) return;
     this.pendingSaves++;
     try {
-      const result = await this.api('save_positions', {dataset, positions:{[node.name]:[node.x,node.y]}, baseline:{[node.name]:baseline}});
+      const result = await this.api('save_positions', {dataset, units, positions:{[node.name]:[node.x,node.y]}, baseline:{[node.name]:baseline}});
       if (dataset === this.getState()?.dataset) this.accept(result);
     } catch (error) { this.notice('Could not save map position: '+error.message, true); }
     finally {

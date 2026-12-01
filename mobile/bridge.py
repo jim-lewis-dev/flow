@@ -148,7 +148,7 @@ class MobileStore:
                 'datasets': sorted(p.name for p in self.root.glob('*.sqlite3') if not p.name.startswith('.')),
             'local_files': self.local_files(),
                 'flows': [], 'accounts': [], 'as_of': self.as_of, 'basis': self.basis,
-                'map_positions': {},
+                'map_positions': {}, 'map_layouts': {},
                 'vocabulary': {'accounts': [], 'units': [], 'categories': [],
                                'tags': [], 'names': [], 'statuses': list(STATUSES)},
                 'undo': '', 'redo': '',
@@ -213,6 +213,7 @@ class MobileStore:
             'local_files': self.local_files(),
             'flows': flows, 'accounts': accounts, 'as_of': self.as_of, 'basis': self.basis,
             'map_positions': repo.load_map_positions(),
+            'map_layouts': repo.load_map_layouts(),
             'vocabulary': {
                 'accounts': names, 'units': repo.list_units(referenced_only=True),
                 'categories': repo.list_categories(referenced_only=True),
@@ -451,7 +452,8 @@ class MobileStore:
         _, events, result = self._experimental_selection(args)
         names = sorted({flow[key] for flow in events for key in ('from_account', 'to_account')},
                        key=lambda value: (value.casefold(), value))
-        positions = self.repo.load_map_positions()
+        positions = self.repo.load_map_positions(result['units'])
+        saved_positions = dict(positions)
         # Use the desktop scene's normalized coordinates, including positions
         # outside its initial bounds. The phone only changes the camera scale.
         degree = Counter(name for flow in events for name in (flow['from_account'], flow['to_account']))
@@ -497,7 +499,7 @@ class MobileStore:
                                 'radius': pulse_radius(flow['amount'], maximum[flow['units']]),
                                 'color': result['unit_colors'][flow['units']]})
             groups.append({'date': when, 'flows': motions})
-        return {**result, 'nodes': nodes, 'groups': groups}
+        return {**result, 'positions': saved_positions, 'nodes': nodes, 'groups': groups}
 
     def experimental_details(self, args):
         all_flows, events, result = self._experimental_selection(args)
@@ -546,20 +548,25 @@ class MobileStore:
 
     def save_positions(self, args):
         self.history.perform('Move account', lambda: self._write_positions(args))
-        return {'positions': self.repo.load_map_positions(), 'state': self.state()}
+        return {'positions': self.repo.load_map_positions(args['units']), 'state': self.state()}
 
     def _write_positions(self, args):
         # Drag responses may arrive after switching files. Never apply an old
         # dataset's positions to the newly opened file.
         if args.get('dataset') != self.dataset:
             raise ValueError('The active dataset changed; reopen the map.')
+        units = args.get('units')
+        if not isinstance(units, list) or any(not isinstance(unit, str) for unit in units):
+            raise ValueError('Choose units from the current ledger.')
+        if set(units) - set(self.repo.list_units(referenced_only=True)):
+            raise ValueError('The map units changed; reopen the map.')
         updates = args.get('positions')
         if not isinstance(updates, dict):
             raise ValueError('Account positions must map names to coordinates.')
         names = {account['name'] for account in self.repo.list_accounts(referenced_only=True)}
         if set(updates) - names:
             raise ValueError('Account positions must refer to current accounts.')
-        before = self.repo.load_map_positions()
+        before = self.repo.load_map_positions(units)
         baseline = args.get('baseline')
         if baseline is not None:
             if not isinstance(baseline, dict) or set(baseline) != set(updates):
@@ -570,7 +577,7 @@ class MobileStore:
                     raise ValueError(name + ' moved on another device. Move it again from its received position.')
         positions = dict(before)
         positions.update(updates)
-        self.repo.save_map_positions(positions)
+        self.repo.save_map_positions(positions, units)
 
     def _write_anchor(self, args):
         from .revisions import check, ANCHOR_FIELDS

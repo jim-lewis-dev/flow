@@ -68,6 +68,33 @@ class PeerStoreTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.a.conn.execute('DELETE FROM peer_seed')
 
+    def test_unit_layouts_sync_independently_with_guarded_undo(self):
+        self.a.save_map_positions({'Battery': (1, 2)}, ['L', 'kWh'])
+        self.b.save_map_positions({'Battery': (3, 4)}, ['kWh'])
+        self.send(self.a, self.b)
+        self.send(self.b, self.a)
+        for repo in (self.a, self.b):
+            self.assertEqual(repo.load_map_positions(['kWh', 'L']), {'Battery': (1.0, 2.0)})
+            self.assertEqual(repo.load_map_positions(['kWh']), {'Battery': (3.0, 4.0)})
+            self.assertEqual(store.seed(repo), self.seed)
+            self.assertEqual(repo.list_flows(), [self.row])
+        history = SessionHistory(self.a)
+        self.addCleanup(history.close)
+        history.perform('Move account', lambda: self.a.save_map_positions({'Battery': (5, 6)}, ['L', 'kWh']))
+        self.send(self.a, self.b)
+        self.b.save_map_positions({'Battery': (7, 8)}, ['kWh'])
+        self.send(self.b, self.a)
+        history.undo()
+        self.assertEqual(self.a.load_map_positions(['L', 'kWh']), {'Battery': (1.0, 2.0)})
+        self.assertEqual(self.a.load_map_positions(['kWh']), {'Battery': (7.0, 8.0)})
+        history.redo()
+        self.send(self.a, self.b)
+        self.b.save_map_positions({'Battery': (9, 10)}, ['kWh', 'L'])
+        self.send(self.b, self.a)
+        with self.assertRaisesRegex(SyncConflict, 'newer change'):
+            history.undo()
+        self.assertEqual(self.a.load_map_positions(['L', 'kWh']), {'Battery': (9.0, 10.0)})
+
     def test_complete_reversed_batch_accepted_incomplete_or_invalid_batch_rejected(self):
         self.edit(self.a, name='before')
         self.edit(self.a, name='after')

@@ -163,14 +163,14 @@ class SyncGuiTests(IsolatedGuiTestCase):
         view._positions["Checking"] = (0.2, 0.3)
         self.assertTrue(view._save_positions(before))
         self.receive(peer, self.repo)
-        positions = peer.load_map_positions()
+        positions = peer.load_map_positions(["USD"])
         positions["Shop"] = (0.9, 0.8)
-        peer.save_map_positions(positions)
+        peer.save_map_positions(positions, ["USD"])
         self.receive(self.repo, peer)
         self.app._refresh_synced_records()
         self.app.undo()
-        self.assertEqual(self.repo.load_map_positions()["Shop"], (0.9, 0.8))
-        self.assertNotIn("Checking", self.repo.load_map_positions())
+        self.assertEqual(self.repo.load_map_positions(["USD"])["Shop"], (0.9, 0.8))
+        self.assertNotIn("Checking", self.repo.load_map_positions(["USD"]))
 
 
 if __name__ == "__main__":

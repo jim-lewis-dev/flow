@@ -295,43 +295,43 @@ class MobileTests(unittest.TestCase):
         self.add()
         self.add(from_account='Tank',to_account='Cooking',units='L')
         self.store.repo.save_map_positions({'Tank':(-.5,1.8),'Battery':(.3,.7)})
-        args=dict(dataset='flow.sqlite3',positions={'Battery':[-2.5,3.5],'Laptop':[5,-4]})
+        args=dict(dataset='flow.sqlite3',units=['Wh'],positions={'Battery':[-2.5,3.5],'Laptop':[5,-4]})
         result=self.store.dispatch('save_positions',args)
         self.assertEqual(result['positions'],{'Tank':(-.5,1.8),'Battery':(-2.5,3.5),'Laptop':(5.,-4.)})
         for point in [[float('nan'),0],[0,float('inf')],[True,0],['1',0]]:
             with self.assertRaises(ValueError):
                 self.store.dispatch('save_positions',{**args,'positions':{'Battery':point}})
-            self.assertEqual(self.store.repo.load_map_positions(),result['positions'])
+            self.assertEqual(self.store.repo.load_map_positions(['Wh']),result['positions'])
         self.store.open('flow')
         nodes=self.store.dispatch('experimental',{'units':'Wh'})['nodes']
         battery=next(n for n in nodes if n['name']=='Battery')
         self.assertEqual((battery['x'],battery['y']),(-2.5,3.5))
         export=self.store.dispatch('prepare_export',{})
         desktop=Repository(export['path'])
-        try:self.assertEqual(desktop.load_map_positions(),result['positions'])
+        try:self.assertEqual(desktop.load_map_positions(['Wh']),result['positions'])
         finally:desktop.close()
         self.store.dispatch('new_dataset',{'name':'another'})
         self.add()
         with self.assertRaisesRegex(ValueError,'active dataset changed'):
             self.store.dispatch('save_positions',args)
-        self.assertEqual(self.store.repo.load_map_positions(),{})
+        self.assertEqual(self.store.repo.load_map_positions(['Wh']),{})
 
     def test_map_drag_undo_redo_interleaves_with_record_edits(self):
         flow=self.add()
         self.store.repo.save_map_positions({'Battery':(.25,.5),'Laptop':(.75,.5)})
-        before=self.store.repo.load_map_positions()
+        before=self.store.repo.load_map_positions(['Wh'])
         records=self.store.repo.list_flows()
-        args=dict(dataset='flow.sqlite3',positions={'Battery':[-1,2]})
+        args=dict(dataset='flow.sqlite3',units=['Wh'],positions={'Battery':[-1,2]})
         result=self.store.dispatch('save_positions',args)
         after=result['positions']
         self.assertEqual(result['state']['undo'],'Move account')
-        self.assertEqual(result['state']['map_positions'],after)
+        self.assertEqual(result['state']['map_layouts']['["Wh"]'],after)
         self.store.dispatch('delete_flow',{'flow_id':flow['flow_id']})
         self.store.dispatch('undo',{})
         self.assertEqual(self.store.repo.list_flows(),records)
-        self.assertEqual(self.store.repo.load_map_positions(),after)
+        self.assertEqual(self.store.repo.load_map_positions(['Wh']),after)
         undo=self.store.dispatch('undo',{})
-        self.assertEqual(self.store.repo.load_map_positions(),before)
+        self.assertEqual(self.store.repo.load_map_positions(['Wh']),before)
         self.assertEqual(undo['state']['map_positions'],before)
         self.assertEqual(self.store.repo.list_flows(),records)
         self.assertEqual(self.store.state()['redo'],'Move account')
@@ -342,13 +342,55 @@ class MobileTests(unittest.TestCase):
             self.store.dispatch('save_positions',{**args,'positions':{'Battery':[float('nan'),0]}})
         self.assertEqual(self.store.state()['redo'],'Move account')
         redo=self.store.dispatch('redo',{})
-        self.assertEqual(self.store.repo.load_map_positions(),after)
-        self.assertEqual(redo['state']['map_positions'],after)
+        self.assertEqual(self.store.repo.load_map_positions(['Wh']),after)
+        self.assertEqual(redo['state']['map_layouts']['["Wh"]'],after)
         self.assertEqual(self.store.repo.list_flows(),records)
         self.store.open('flow')
-        self.assertEqual(self.store.repo.load_map_positions(),after)
+        self.assertEqual(self.store.repo.load_map_positions(['Wh']),after)
         self.assertFalse(self.store.history.can_undo)
         self.assertFalse(self.store.history.can_redo)
+
+    def test_map_layouts_use_unit_sets_and_round_trip_without_changing_flows(self):
+        for unit in ['Wh', 'L', 'kg']:
+            self.add(units=unit)
+        baseline = {'Battery': (.25, .5), 'Laptop': (.75, .5)}
+        self.store.repo.save_map_positions(baseline)
+        flows = self.store.repo.list_flows()
+        for units, point in [(['Wh', 'L'], [2, -3]), (['Wh', 'L', 'kg'], [-4, 5]),
+                             (['L', 'kg'], [6, 7])]:
+            self.store.dispatch('save_positions', dict(dataset='flow.sqlite3', units=units,
+                positions={'Battery': point}, baseline={'Battery': baseline['Battery']}))
+        self.assertEqual(self.store.repo.load_map_positions(), baseline)
+        expected = [(['L', 'Wh'], (2, -3)), (['kg', 'Wh', 'L'], (-4, 5)),
+                    (['kg', 'L'], (6, 7)), (['Wh'], baseline['Battery'])]
+        for units, point in expected:
+            result = self.store.dispatch('experimental', {'units': units})
+            self.assertEqual(result['positions']['Battery'], point)
+            battery = next(node for node in result['nodes'] if node['name'] == 'Battery')
+            self.assertEqual((battery['x'], battery['y']), point)
+        # Undo one set without changing another, then redo and reopen the file.
+        self.store.dispatch('undo', {})
+        self.assertEqual(self.store.repo.load_map_positions(['L', 'kg']), baseline)
+        self.assertEqual(self.store.repo.load_map_positions(['Wh', 'L'])['Battery'], (2, -3))
+        self.store.dispatch('redo', {})
+        self.store.open('flow')
+        self.assertEqual(self.store.repo.list_flows(), flows)
+        for units, point in expected:
+            self.assertEqual(self.store.repo.load_map_positions(units)['Battery'], point)
+        exported = self.store.dispatch('prepare_export', {})
+        desktop = Repository(exported['path'])
+        try:
+            self.assertEqual(desktop.load_map_layouts(), self.store.repo.load_map_layouts())
+        finally:
+            desktop.close()
+        # A stale baseline is checked within its own layout, not another set.
+        with self.assertRaisesRegex(ValueError, 'moved on another device'):
+            self.store.dispatch('save_positions', dict(dataset='flow.sqlite3', units=['L', 'Wh'],
+                positions={'Battery': [9, 9]}, baseline={'Battery': baseline['Battery']}))
+        for units in [None, 'Wh', ['gone'], [False]]:
+            with self.assertRaises(ValueError):
+                self.store.dispatch('save_positions', dict(dataset='flow.sqlite3', units=units,
+                    positions={'Battery': [9, 9]}))
 
     def test_desktop_round_trip_keeps_anchors_audit_layout_and_precision(self):
         desktop = self.root / 'desktop.sqlite3'
@@ -425,14 +467,14 @@ class MobileTests(unittest.TestCase):
             shutil.copy2(source,self.store.root/'.incoming')
             self.store.dispatch('install_document',dict(key=key,name='flow.sqlite3'))
             self.add(name=label)
-            self.store.dispatch('save_positions',dict(dataset='document:'+key,
+            self.store.dispatch('save_positions',dict(dataset='document:'+key,units=['Wh'],
                                                        positions={'Battery':[2,3]}))
         self.store.dispatch('open_document',dict(key='a'*64,name='flow.sqlite3'))
         self.assertEqual({f['name'] for f in self.store.repo.list_flows()},
                          {'Local original','First document'})
-        self.assertEqual(self.store.repo.load_map_positions(),{'Battery':(2.,3.)})
+        self.assertEqual(self.store.repo.load_map_positions(['Wh']),{'Battery':(2.,3.)})
         with self.assertRaisesRegex(ValueError,'active dataset changed'):
-            self.store.dispatch('save_positions',dict(dataset='document:'+'b'*64,
+            self.store.dispatch('save_positions',dict(dataset='document:'+'b'*64,units=['Wh'],
                                                        positions={'Battery':[4,5]}))
         self.store.dispatch('new_dataset',{'name':'calories'})
         self.assertEqual(self.store.repo.list_flows(),[])

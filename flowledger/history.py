@@ -17,6 +17,7 @@ import uuid
 _COLUMNS = {
     "accounts": ("account_key", "name"),
     "account_positions": ("account_key", "x", "y"),
+    "unit_map_positions": ("account_key", "unit_set", "x", "y"),
     "account_balances": ("account_key", "units", "opening_amount", "opening_at"),
     "categories": ("category_key", "name"),
     "tags": ("tag_key", "name"),
@@ -24,7 +25,7 @@ _COLUMNS = {
               "status", "name", "notes", "category_key"),
     "flow_tags": ("flow_id", "tag_key", "position"),
 }
-_KEY_LENGTH = {table: 2 if table in ("flow_tags", "account_balances") else 1 for table in _COLUMNS}
+_KEY_LENGTH = {table: 2 if table in ("flow_tags", "account_balances", "unit_map_positions") else 1 for table in _COLUMNS}
 _T = TypeVar("_T")
 
 
@@ -249,6 +250,8 @@ class SessionHistory:
                 elif table == "accounts":
                     dependents = [("account_positions", tuple(row)) for row in self.repo.conn.execute(
                         "SELECT account_key FROM account_positions WHERE account_key=?", key)]
+                    dependents.extend(("unit_map_positions", tuple(row)) for row in self.repo.conn.execute(
+                        "SELECT account_key,unit_set FROM unit_map_positions WHERE account_key=?", key))
                 else:
                     dependents = []
                 if any(dependent not in deleting for dependent in dependents):
