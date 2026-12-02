@@ -34,9 +34,12 @@ let card = renderer.cards[0];
 const capture = size(card);
 renderer.repaint();
 assert.equal(card.svg.getAttribute('viewBox'), '0 0 412 330', 'Plot uses the measured viewport, not a 360px letterbox');
-assert(card.scale.left < 60, 'Axis gutter only consumes the measured labels');
+assert(card.scale.left < 72, 'Axis gutter fits tick text plus the vertical unit label');
+assert.equal(card.svg.querySelector('.graph-unit-label').textContent, 'USD');
+assert.match(card.svg.querySelector('.graph-unit-label').getAttribute('transform'), /rotate\(-90\)/);
+assert.equal(card.card.querySelector('h2'), null, 'Units do not consume a separate heading row');
 const labels = [...card.svg.querySelectorAll('text[data-value]')];
-assert(labels.length >= 3);
+assert(labels.length >= 7, 'A phone-height chart has useful, closely spaced y ticks');
 for (const label of labels) assert.equal(Number(label.textContent.replaceAll(',', '')), Number(label.getAttribute('data-value')), 'Tick text must equal the exact grid value');
 const tick233 = labels.find(label => label.textContent === '233');
 assert(tick233, 'A 233 tick is plotted at exactly 233');
@@ -120,8 +123,49 @@ renderer.setData({...data,series:[
 card=renderer.cards[0];size(card);renderer.repaint();
 assert.equal(card.svg.querySelector('[data-series="Combined: Reserve"]').getAttribute('stroke-dasharray'),null,'An account name cannot turn its line into an aggregate');
 assert.equal(card.svg.querySelector('[data-series="Combined: Checking + Reserve"]').getAttribute('stroke-dasharray'),'7 4');
-renderer.setExpanded(true);
+renderer.setData({...data, end: '2026-12-02 09:00:25'});
+card = renderer.cards[0];
+size(card, 332, 300); renderer.repaint();
+let xLabels = [...card.svg.querySelectorAll('text[data-time]')];
+assert.equal(xLabels.length, 6, 'A narrow phone shows 5-second ticks across a 25-second view');
+assert.deepEqual(xLabels.map(label => label.textContent), ['09:00:00', '09:00:05', '09:00:10', '09:00:15', '09:00:20', '09:00:25']);
+for (const [index, label] of xLabels.entries()) {
+  const halfWidth = label.textContent.length * Number(label.getAttribute('font-size')) * .58 / 2;
+  const px = Number(label.getAttribute('x'));
+  assert(px - halfWidth >= 0 && px + halfWidth <= card.scale.width, 'X labels fit inside the graph');
+  if (index) {
+    const previous = xLabels[index - 1];
+    const previousRight = Number(previous.getAttribute('x')) + previous.textContent.length * Number(previous.getAttribute('font-size')) * .58 / 2;
+    assert(px - halfWidth > previousRight, 'Neighboring time labels have a gap');
+  }
+}
+assert.equal(card.svg.querySelectorAll('.graph-x-grid line').length, xLabels.length, 'Every time tick has a visible grid line');
+renderer.setData(data);
+size(card, 780, 230); renderer.setExpanded(true);
+xLabels = [...card.svg.querySelectorAll('text[data-time]')];
+assert.equal(xLabels.length, 7, 'Expanded landscape shows 5-second ticks without crowded labels');
+for (let index = 1; index < xLabels.length; index++) {
+  const gap = Number(xLabels[index].getAttribute('x')) - Number(xLabels[index - 1].getAttribute('x'));
+  assert(gap >= 80, 'Expanded tick labels have comfortable spacing');
+}
+pointer(card, 'down', 1, 400); pointer(card, 'up', 1, 400);
+const inspectedTime = card.inspectedTime;
+size(card, 780, 200); renderer.resize();
+assert.equal(card.cursor.getAttribute('visibility'), 'visible', 'Readout growth keeps the inspection marker visible');
+assert.equal(Number(card.cursor.getAttribute('x1')), card.scale.x(inspectedTime));
 assert.equal(renderer.expanded, true);
+renderer.setData({...data, start: '2026-12-01 00:00:00', end: '2026-12-08 00:00:00'});
+size(card, 384, 300); renderer.repaint();
+xLabels = [...card.svg.querySelectorAll('text[data-time]')];
+assert(xLabels.length >= 4, 'A week has several useful date labels');
+assert.equal(new Set(xLabels.map(label => label.textContent)).size, xLabels.length, 'Date labels do not repeat on sub-day ticks');
+assert(card.svg.querySelector('.graph-date-context').textContent.includes('2026-12-01 - 2026-12-08'));
+assert.equal(Renderer.dateLabel(Date.parse('2026-12-02T00:00:00'), 30000), '00:00:00', 'Midnight is 00:00, never 24:00');
+renderer.setData({...data, start: '2026-01-01 00:00:00', end: '2027-01-01 00:00:00'});
+size(card, 780, 230); renderer.repaint();
+xLabels = [...card.svg.querySelectorAll('text[data-time]')];
+assert(xLabels.length >= 4 && xLabels.length <= 14, 'Long ranges use bounded calendar ticks');
+for (const label of xLabels) assert.equal(new Date(Number(label.getAttribute('data-time'))).getDate(), 1, 'Monthly ticks align to local month boundaries');
 renderer.destroy();
 assert.equal(container.children.length, 0);
 console.log('Graph coordinates, precise ticks, touch pan/pinch, anchored zoom, responsive sizing and visible-range padding passed.');

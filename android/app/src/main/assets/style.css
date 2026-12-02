@@ -75,4 +75,48 @@
 .current-file{margin-top:16px}
 
 /* Graph controls leave the available width to the plot. */
-#graphs{max-width:none}.graph-heading-actions{display:flex;gap:4px}.graph-selection{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:11px;padding:9px 11px;margin-bottom:10px}.graph-selection>span:first-child{display:block;margin-bottom:5px}#graph-selected{display:flex;flex-wrap:wrap;gap:7px 14px;font-size:13px;line-height:1.35}.graph-pair{display:inline-flex;align-items:baseline;gap:6px;min-width:0;overflow-wrap:anywhere}.graph-swatch{width:9px;height:9px;flex:0 0 9px;display:inline-block;border-radius:50%;align-self:center}.graph-fields{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(104px,1fr);gap:5px 10px;align-items:start}.graph-fields>.field{margin:0;font-size:11px;gap:3px}.graph-fields .date-control>input{font-size:13px;padding:8px 6px;font-variant-numeric:tabular-nums;min-height:40px}.graph-fields .calendar,.graph-fields .calendar input{width:40px;min-width:40px;height:40px}.graph-fields .calendar .ui-icon{width:22px;height:22px}.graph-basis-field select{font-size:12px;min-height:40px;padding:7px 5px}.graph-fields .graph-combined{margin:16px 0 0;min-height:40px;gap:8px;font-size:12px;line-height:1.25}.graph-combined input{width:20px;height:20px}.graph-help{margin:10px 0 7px;font-size:11px}#charts{margin:0 -14px}.chart{padding:0;margin-bottom:14px;border-radius:0;border-left:0;border-right:0}.chart h2{font-size:13px;margin:8px 14px 2px}.chart svg.graph-svg{height:clamp(300px,calc(100dvh - 380px),560px);width:100%;display:block;touch-action:none;user-select:none}.chart .legend{padding:5px 14px;gap:6px 12px}.chart .legend-individual{display:none}.chart .chart-readout{padding:8px 14px;min-height:40px;line-height:1.45}.chart-readout-values{display:flex;flex-wrap:wrap;gap:4px 14px}.graph-expanded>.appbar,.graph-expanded>.bottom-nav,.graph-expanded #storage-warning{display:none}.graph-expanded #graphs{position:fixed;inset:0;padding:0 14px;overflow:auto;background:var(--paper);z-index:20}.graph-expanded #graphs>.section-heading{height:48px;margin:0;position:sticky;top:0;background:var(--paper);z-index:2}.graph-expanded .graph-controls-panel{display:none}.graph-expanded .chart svg.graph-svg{height:calc(100dvh - 166px);min-height:180px}.graph-expanded .chart .legend-individual{display:inline-flex}.graph-expanded #graph-error{margin:4px 0}.graph-expanded .chart{margin-bottom:10px}.graph-expanded #notice{bottom:12px}
+/* Graphs use the available phone viewport, with the same page inset as other tabs. */
+#graphs{max-width:none;padding:8px 14px 14px}
+#graphs.active{display:flex;flex-direction:column;height:calc(100dvh - 120px);min-height:0;gap:8px}
+#graphs>.section-heading{min-height:36px;flex-shrink:0;margin:0}
+#graphs>.section-heading button{min-height:36px}
+.graph-controls-panel{flex-shrink:0}
+.graph-selection{width:100%;display:flex;align-items:center;gap:6px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:11px;padding:9px 10px;margin-bottom:8px;max-height:104px;overflow:auto}
+#graph-selected{display:flex;flex:1;flex-wrap:wrap;gap:8px 14px;font-size:12px;line-height:1.35;min-width:0}
+.graph-pair{display:inline-flex;align-items:baseline;gap:6px;min-width:0;overflow-wrap:anywhere}
+.graph-swatch{width:10px;height:3px;flex:0 0 10px;display:inline-block;border-radius:2px;align-self:center}
+.graph-select-chevron{width:18px;height:18px;flex:0 0 18px;color:var(--muted)}
+.graph-fields{display:grid;grid-template-columns:minmax(0,1fr) clamp(104px,31vw,128px);gap:8px;align-items:center}
+.graph-fields>.field{margin:0;min-width:0}
+.graph-fields>.graph-date-field{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:11px;font-weight:400;color:var(--muted)}
+.graph-date-field>span{flex:0 0 28px}
+.graph-date-field>.date-control{flex:1;min-width:0}
+#graphs .graph-fields .date-control>input{font-size:12px;padding:8px 6px;font-variant-numeric:tabular-nums;min-height:40px;height:40px}
+.graph-fields .calendar,.graph-fields .calendar input{width:34px;min-width:34px;height:40px}
+.graph-fields .calendar .ui-icon{width:21px;height:21px}
+.graph-basis-field select{font-size:clamp(10px,2.8vw,12px);min-height:40px;height:40px;padding:7px 19px 7px 7px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2368776f' stroke-width='1.5'%3E%3Cpath d='m3 4 3 3 3-3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:12px}
+.graph-fields .graph-combined{margin:0;min-height:40px;gap:7px;font-size:11px;line-height:1.25}
+.graph-fields .graph-combined input{width:18px;height:18px;flex:0 0 18px}
+#graph-error{margin:0;flex-shrink:0;max-height:60px;overflow:auto}
+#graph-stage{position:relative;flex:1;min-height:0}
+#charts{height:100%;display:flex;flex-direction:column;gap:10px;overflow:auto;margin:0;border-radius:12px}
+#charts>.chart{flex:1 0 180px;min-height:180px;display:flex;flex-direction:column;padding:0;margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#charts>.chart:only-child{flex:1 1 0;min-height:0}
+.chart svg.graph-svg{flex:1;min-height:0;height:0;width:100%;display:block;touch-action:none;user-select:none}
+.chart .legend{display:none;flex-shrink:0;padding:4px 10px;gap:4px 12px;font-size:11px;max-height:54px;overflow:auto}
+.chart .legend:has(.legend-combined){display:flex}
+.chart .legend-individual{display:none}
+.chart .chart-readout{flex-shrink:0;padding:6px 10px;min-height:30px;max-height:76px;overflow:auto;border-top:1px solid var(--line);font-size:11px;line-height:1.4}
+.chart-readout-values{display:flex;flex-wrap:wrap;gap:3px 12px}
+.graph-fullscreen{position:absolute;right:4px;top:4px;z-index:1;width:40px;min-height:40px;height:40px;padding:8px;color:var(--green)}
+.graph-fullscreen .ui-icon{display:block;width:24px;height:24px;padding:2px;border:1px solid var(--line);border-radius:5px;background:#fff}
+.graph-fullscreen:disabled{display:none}
+.graph-collapse-icon{display:none}
+.graph-expanded .graph-expand-icon{display:none}
+.graph-expanded .graph-collapse-icon{display:block}
+.graph-expanded>.appbar,.graph-expanded>.bottom-nav,.graph-expanded #storage-warning{display:none}
+.graph-expanded #graphs.active{position:fixed;inset:0;height:100dvh;padding:6px 14px 14px;background:var(--paper);z-index:20}
+.graph-expanded #graphs>.section-heading{min-height:32px}
+.graph-expanded .graph-controls-panel{display:none}
+.graph-expanded .chart .legend,.graph-expanded .chart .legend-individual{display:inline-flex}
+.graph-expanded #notice{bottom:12px}

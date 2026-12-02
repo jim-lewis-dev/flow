@@ -408,7 +408,8 @@ function resetGraphs(){
 }
 function setGraphExpanded(expanded){
   graphExpanded=expanded;document.body.classList.toggle('graph-expanded',expanded);
-  $('graph-expand').textContent=expanded?'Close':'Expand';$('graph-expand').setAttribute('aria-expanded',String(expanded));
+  const button=$('graph-expand'),label=expanded?'Exit fullscreen':'Expand graph';
+  button.setAttribute('aria-label',label);button.title=label;button.setAttribute('aria-expanded',String(expanded));
   graphChart?.setExpanded(expanded);graphChart?.resize();
 }
 function graphLabels(){
