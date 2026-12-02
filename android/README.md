@@ -168,8 +168,10 @@ for firewall ports and offline behavior.
 - **Graphs:** select accounts and units; names and line colors appear above
   the plots. Different units have separate plots. **Show combined balances
   per unit** adds totals alongside the individual lines. Tap for exact values,
-  drag to pan, or pinch to zoom. **Expand** gives the graph the screen and
-  supports landscape viewing.
+  drag to pan, or pinch to zoom. Compact controls leave the remaining screen
+  for the graph. The fullscreen icon inside the graph opens an expanded view
+  that also works in landscape; tap it again or use Back to return. Tick
+  labels adapt to the visible date/time range and graph size.
 - **Files:** create, open, switch, save a file in another location, or join a
   synchronized file. Delete removes only a local phone file.
 - **Experimental:** play transfers between account nodes. It uses the current

@@ -35,13 +35,14 @@
     const raw = (high - low) / Math.max(1, count - 1);
     if (!(raw > 0) || !Number.isFinite(raw)) return [];
     const power = 10 ** Math.floor(Math.log10(raw)), fraction = raw / power;
-    const step = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10) * power;
+    const multiple = [1, 2, 2.5, 5, 10].reduce((best, value) => Math.abs(value - fraction) < Math.abs(best - fraction) ? value : best);
+    const step = multiple * power;
     const result = [], first = Math.ceil((low - step * 1e-9) / step);
     for (let index = 0; index < 20; index++) {
       const value = Number(((first + index) * step).toPrecision(14));
       if (value > high + step * 1e-9) break;
       if (value < low - step * 1e-9) continue;
-      const places = Math.max(0, -Math.floor(Math.log10(step)) + (fraction > 2 && fraction <= 2.5 ? 1 : 0));
+      const places = Math.max(0, -Math.floor(Math.log10(step)) + (multiple === 2.5 ? 1 : 0));
       const label = Math.abs(value) >= 1e12 || (value !== 0 && Math.abs(value) < 1e-6)
         ? value.toExponential(Math.min(12, Math.max(0, Math.ceil(Math.log10(Math.abs(value) / step)) + 1))).replace(/\.?0+e/, 'e')
         : new Intl.NumberFormat('en-US', {maximumFractionDigits: Math.min(20, places)}).format(value === 0 ? 0 : value);
@@ -83,11 +84,42 @@
     return result.every(Number.isFinite) && result[1] > result[0] ? result : null;
   }
   const dateLabel = (value, span) => {
-    const d = new Date(value);
-    if (span < 120000) return d.toLocaleTimeString('en-US', {hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit'});
-    if (span < 172800000) return d.toLocaleTimeString('en-US', {hour12: false, hour: '2-digit', minute: '2-digit'});
-    return d.toLocaleDateString('en-US', {month: 'short', day: 'numeric', ...(span > 31536000000 ? {year: 'numeric'} : {})});
+    if (span < 120000) return stamp(value).slice(11);
+    if (span < 172800000) return stamp(value).slice(11, 16);
+    return new Date(value).toLocaleDateString('en-US', {month: 'short', day: 'numeric', ...(span > 31536000000 ? {year: 'numeric'} : {})});
   };
+  function timeTicks(low, high, count) {
+    const span = high - low, raw = span / Math.max(1, count - 1);
+    const minimum = span < 120000 ? 1000 : span < 172800000 ? 60000 : 86400000;
+    const intervals = [1, 2, 3, 5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800, 1209600];
+    const step = intervals.map(value => value * 1000).find(value => value >= Math.max(raw, minimum));
+    const values = [];
+    if (step && step < 86400000) {
+      // Align to local hours; UTC offsets need not be a whole number of hours.
+      const offset = new Date(low).getTimezoneOffset() * 60000;
+      for (let at = Math.ceil((low - offset) / step) * step + offset; at <= high && values.length < 30; at += step) values.push(at);
+    } else {
+      const date = new Date(low);
+      date.setHours(0, 0, 0, 0);
+      if (step) {
+        const days = step / 86400000;
+        const ordinal = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+        date.setDate(date.getDate() - ((ordinal % days) + days) % days);
+        while (date.getTime() < low) date.setDate(date.getDate() + days);
+        while (date.getTime() <= high && values.length < 30) { values.push(date.getTime()); date.setDate(date.getDate() + days); }
+      } else {
+        const monthsNeeded = raw / (365.25 * 86400000 / 12);
+        const months = [1, 2, 3, 6, 12, 24, 60, 120].find(value => value >= monthsNeeded) || Math.ceil(monthsNeeded / 120) * 120;
+        const total = date.getFullYear() * 12 + date.getMonth();
+        date.setDate(1);
+        const aligned = Math.floor(total / months) * months;
+        date.setFullYear(Math.floor(aligned / 12), aligned % 12, 1);
+        while (date.getTime() < low) date.setMonth(date.getMonth() + months);
+        while (date.getTime() <= high && values.length < 30) { values.push(date.getTime()); date.setMonth(date.getMonth() + months); }
+      }
+    }
+    return values.length >= 2 ? values : [low, high];
+  }
   class FlowGraphs {
     constructor({container, onViewport = () => {}, onInteraction = () => {}}) {
       this.container = container;
@@ -102,7 +134,7 @@
       this.expanded = false;
       this.serial = 0;
       this.wheelTimer = null;
-      this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.repaint()) : null;
+      this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.resize()) : null;
       this.observer?.observe(container);
     }
     static colorForPair(name, units, pairs = null) { return colorForPair(name, units, pairs); }
@@ -122,6 +154,7 @@
       const signature = JSON.stringify([...groups.keys()]);
       if (signature !== this.signature) {
         this.signature = signature;
+        this.cards.forEach(card => this.observer?.unobserve(card.svg));
         this.cards = [...groups].map(([unit, series]) => this.makeCard(unit, series));
         this.container.replaceChildren(...this.cards.map(card => card.card));
       }
@@ -130,13 +163,14 @@
       this.repaint();
     }
     makeCard(unit, series) {
-      const card = html('div', 'chart'), title = html('h2', '', unit);
+      const card = html('div', 'chart');
       const svg = node('svg', {class: 'graph-svg', role: 'img', 'aria-label': `Balances in ${unit}`, preserveAspectRatio: 'none'});
       const layer = node('g'), cursor = node('line', {stroke: '#7c8f84', 'stroke-dasharray': '3 3', visibility: 'hidden'});
       svg.append(layer, cursor);
       const legend = html('div', 'legend'), readout = html('div', 'chart-readout', 'Touch for values. Pinch to zoom. Drag to pan.');
-      card.append(title, svg, legend, readout);
+      card.append(svg, legend, readout);
       const result = {card, svg, layer, cursor, legend, readout, unit, series, points: new Map(), gesture: null, moved: false, clip: 'balance-clip-' + (++this.serial)};
+      this.observer?.observe(svg);
       this.events(result);
       return result;
     }
@@ -149,12 +183,15 @@
         return row;
       }));
     }
-    resize() { this.repaint(); }
+    resize() {
+      if (this.viewport && this.data) this.cards.forEach(card => this.paint(card, true));
+    }
     repaint() {
       if (!this.viewport || !this.data) return;
       this.cards.forEach(card => this.paint(card));
     }
-    paint(card) {
+    paint(card, preserveInspection = false) {
+      const inspecting = preserveInspection && card.cursor.getAttribute('visibility') === 'visible';
       const {svg, layer, series} = card, rect = svg.getBoundingClientRect();
       const width = Math.max(120, rect.width || this.container.clientWidth || 360);
       const height = Math.max(120, rect.height || (this.expanded ? 310 : 300));
@@ -163,23 +200,31 @@
       layer.replaceChildren();
       card.cursor.setAttribute('visibility', 'hidden');
       if (!extent) { card.readout.textContent = 'These quantities exceed the display range.'; return; }
-      const [yLow, yHigh] = extent, axisTicks = ticks(yLow, yHigh);
+      const top = 12, bottom = height - 43;
+      const [yLow, yHigh] = extent, axisTicks = ticks(yLow, yHigh, Math.max(4, Math.min(12, Math.round((bottom - top) / 34) + 1)));
       // SVG measures the actual label font. The fallback is only for headless DOM
       // tests or an initially hidden chart, then resize measures again.
-      let textWidth = 0;
+      const fontSize = width < 350 ? 9.5 : width < 500 ? 10.5 : 11, span = high - low;
+      let textWidth = 0, xLabelWidth = 0;
       for (const tick of axisTicks) {
         const label = node('text', {'font-size': 11}, tick.label);
         layer.append(label);
         textWidth = Math.max(textWidth, typeof label.getComputedTextLength === 'function' ? label.getComputedTextLength() : tick.label.length * 6.2);
       }
+      for (const at of [low, (low + high) / 2, high]) {
+        const label = node('text', {'font-size': fontSize}, dateLabel(at, span));
+        layer.append(label);
+        xLabelWidth = Math.max(xLabelWidth, typeof label.getComputedTextLength === 'function' ? label.getComputedTextLength() : label.textContent.length * fontSize * .58);
+      }
       layer.replaceChildren();
-      const left = Math.min(width * .38, Math.ceil(textWidth) + 9), right = width - 8, top = 12, bottom = height - 39;
+      const left = Math.min(width * .42, Math.ceil(textWidth) + 29), right = width - Math.max(12, Math.ceil(xLabelWidth / 2) + 4);
       const plotWidth = Math.max(1, right - left), plotHeight = Math.max(1, bottom - top);
       const x = t => left + (t - low) / (high - low) * plotWidth;
       const y = value => bottom - (value - yLow) / (yHigh - yLow) * plotHeight;
       card.scale = {width, height, left, right, top, bottom, x, y, plotWidth};
       const defs = node('defs'), clip = node('clipPath', {id: card.clip});
       clip.append(node('rect', {x: left, y: top, width: plotWidth, height: plotHeight})); defs.append(clip); layer.append(defs);
+      layer.append(node('text', {transform: `translate(12 ${(top + bottom) / 2}) rotate(-90)`, 'text-anchor': 'middle', fill: '#68776f', 'font-size': 12, class: 'graph-unit-label'}, card.unit));
       for (const tick of axisTicks) {
         const at = y(tick.value);
         layer.append(node('line', {x1: left, x2: right, y1: at, y2: at, stroke: '#e5ebe4'}),
@@ -196,15 +241,25 @@
         layer.append(node('path', {d: path, fill: 'none', stroke: line.color, 'stroke-width': combined(line) ? 2.6 : 2.3,
           ...(combined(line) ? {'stroke-dasharray': '7 4'} : {}), 'clip-path': `url(#${card.clip})`, 'data-series': line.name}));
       }
-      for (const [at, anchor] of [[low, 'start'], [(low + high) / 2, 'middle'], [high, 'end']]) {
-        if (anchor === 'middle' && plotWidth < 230) continue;
-        layer.append(node('text', {x: x(at), y: height - 19, 'text-anchor': anchor, fill: '#68776f', 'font-size': 11}, dateLabel(at, high - low)));
+      const tickSpacing = width >= 600 ? Math.max(80, xLabelWidth + 14) : xLabelWidth + 3;
+      const xTicks = timeTicks(low, high, Math.max(2, Math.floor(plotWidth / tickSpacing) + 1));
+      // Grid lines sit behind the series; labels never extend outside the card.
+      const grid = node('g', {class: 'graph-x-grid'});
+      layer.insertBefore(grid, layer.querySelector('path'));
+      layer.append(node('line', {x1: left, x2: right, y1: bottom, y2: bottom, stroke: '#c5cec4'}));
+      for (const at of xTicks) {
+        const px = x(at), label = dateLabel(at, span);
+        grid.append(node('line', {x1: px, x2: px, y1: top, y2: bottom, stroke: '#edf0eb'}));
+        layer.append(node('line', {x1: px, x2: px, y1: bottom, y2: bottom + 4, stroke: '#9ca99f'}),
+          node('text', {x: px, y: height - 23, 'text-anchor': 'middle', fill: '#68776f', 'font-size': fontSize, 'data-time': at}, label));
       }
-      if (high - low < 172800000) {
-        const firstDay = stamp(low).slice(0, 10), lastDay = stamp(high).slice(0, 10);
-        layer.append(node('text', {x: left, y: height - 3, fill: '#68776f', 'font-size': 10}, firstDay === lastDay ? firstDay : firstDay + ' - ' + lastDay));
-      }
+      const firstDay = stamp(low).slice(0, 10), lastDay = stamp(high).slice(0, 10);
+      layer.append(node('text', {x: (left + right) / 2, y: height - 6, 'text-anchor': 'middle', fill: '#68776f', 'font-size': 10, class: 'graph-date-context'}, firstDay === lastDay ? firstDay : firstDay + ' - ' + lastDay));
       card.cursor.setAttribute('y1', top); card.cursor.setAttribute('y2', bottom);
+      if (inspecting && card.inspectedTime >= low && card.inspectedTime <= high) {
+        card.cursor.setAttribute('x1', x(card.inspectedTime)); card.cursor.setAttribute('x2', x(card.inspectedTime));
+        card.cursor.setAttribute('visibility', 'visible');
+      }
     }
     inspect(card, clientX) {
       if (!card.scale) return;
@@ -212,6 +267,7 @@
       const px = (clientX - rect.left) / (rect.width || scale.width) * scale.width;
       const fraction = Math.max(0, Math.min(1, (px - scale.left) / scale.plotWidth));
       const t = Math.round(this.viewport.low + fraction * (this.viewport.high - this.viewport.low));
+      card.inspectedTime = t;
       const cx = scale.x(t);
       card.cursor.setAttribute('x1', cx); card.cursor.setAttribute('x2', cx); card.cursor.setAttribute('visibility', 'visible');
       const values = html('div', 'chart-readout-values');

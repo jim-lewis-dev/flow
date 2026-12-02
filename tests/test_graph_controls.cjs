@@ -90,7 +90,9 @@ async function main(){
   assert.equal(saved,'2026-12-01 10:11:12');
   node('graph-expand').click();
   assert(document.body.classList.contains('graph-expanded'));
-  assert.equal(node('graph-expand').textContent,'Close');
+  assert.equal(node('graph-expand').getAttribute('aria-label'),'Exit fullscreen');
+  assert(node('graph-stage').contains(node('graph-expand')),'Fullscreen control stays on the graph');
+  assert.equal(document.querySelector('#graphs>.section-heading').textContent,'GraphsFit');
   node('graph-expand').click();assert(!document.body.classList.contains('graph-expanded'));
 
   // Normalize two fields concurrently; typing the second must not discard the first.
