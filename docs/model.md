@@ -67,7 +67,7 @@ Accounts calculates both displayed balances at its **As of** date/time, initiall
 
 ## SQLite
 
-The current schema has eight persistent tables; [`schema.sql`](../flowledger/schema.sql) defines their columns and constraints.
+[`schema.sql`](../flowledger/schema.sql) defines the persistent tables and their constraints.
 
 | Table | Role |
 | --- | --- |
@@ -80,6 +80,7 @@ The current schema has eight persistent tables; [`schema.sql`](../flowledger/sch
 | `audit` | Before/after record of saved changes. |
 | `account_positions` | Initial map coordinates, keyed by account identity. |
 | `unit_map_positions` | Saved map coordinates, keyed by account and selected unit set. |
+| `graph_starts` | Remembered graph start, keyed by the selected set of account identities. |
 
 `Repository.save_flow` validates and writes a flow, its endpoint/unit entries, tags, and audit entry in one SQLite transaction. Failed writes roll back together. Session undo/redo can restore record and view changes but is not a permanent history of UI actions. The audit table preserves saved record changes.
 
@@ -90,5 +91,7 @@ CSV/JSON import requires units. The preview distinguishes new records, duplicate
 The Experimental tab reads matching saved flows and animates them without changing flow records. Dropping a node saves positions for the selected unit set in the same database; session undo/redo saves the restored layout too. Unit sets use sorted, unique, case-sensitive unit names encoded as JSON, so order and duplicates do not change their identity. An unarranged set starts from the initial account positions. Existing files gain the layout table automatically without changing their records or shared history.
 
 Coordinates are normalized to the map dimensions and can extend outside the original canvas. New accounts receive an automatic position; date, status, and ledger filters do not discard the saved arrangement. Zoom, playback, and filter settings remain session-only. Database backup and restore include all layouts, and paired devices synchronize layout edits. Update all paired devices before saving these layouts.
+
+Android graphs remember an entered starting date/time for each unordered set of account keys, independently of selected units. This metadata stays in the database and synchronizes like other saved changes. Fit, pan, and zoom do not overwrite it. The ending date defaults to the present, and the last selected account/unit pairs are a device-local preference. Desktop peers preserve and relay graph starts without changing their graph controls.
 
 Negative pulses move in the reverse direction and use absolute magnitude for sizing; zero events use stationary hollow markers. Account hover balances come from all eligible saved flows at the selected time; its displayed In/Out totals use only flows selected for the animation, with actual transfer direction and nonnegative magnitudes.

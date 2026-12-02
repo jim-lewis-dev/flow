@@ -27,6 +27,7 @@ jobs:
         run: |
           node --check android/app/src/main/assets/app.js
           node --check android/app/src/main/assets/experimental.js
+          node --check android/app/src/main/assets/graphs.js
       - name: Test phone interface
         run: |
           npm --prefix tests ci --ignore-scripts

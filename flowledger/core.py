@@ -66,6 +66,30 @@ def _validate_map_unit_key(value: str) -> None:
         raise ValueError("Invalid map unit set.")
 
 
+
+def graph_account_key(accounts: Iterable[str]) -> str:
+    """Identify a graph's account set using the existing account name keys."""
+    if isinstance(accounts, str):
+        accounts = [accounts]
+    try:
+        keys = sorted({_key(_name(name, "Account")) for name in accounts})
+    except TypeError as error:
+        raise ValueError("Choose accounts for the graph.") from error
+    if not keys:
+        raise ValueError("Choose accounts for the graph.")
+    return json.dumps(keys, ensure_ascii=True, separators=(",", ":"))
+
+
+def _validate_graph_account_key(value: str) -> None:
+    try:
+        names = json.loads(value)
+        valid = isinstance(names, list) and graph_account_key(names) == value
+    except (TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError("Invalid graph account set.")
+
+
 def parse_quantity(text: Any, allow_negative: bool = True) -> Decimal:
     """Read an exact quantity without assuming currency or decimal precision.
 
@@ -218,6 +242,7 @@ class Repository:
                 self.conn.executescript("BEGIN IMMEDIATE;\n" + schema + "\nCOMMIT;")
             self._validate_database(self.conn)
             self._ensure_map_layouts(self.conn)
+            self._ensure_graph_starts(self.conn)
             if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_meta'").fetchone():
                 from .sync import SyncState
                 SyncState(self)
@@ -233,6 +258,12 @@ class Repository:
                      "account_key TEXT NOT NULL REFERENCES accounts(account_key) ON DELETE CASCADE,"
                      "unit_set TEXT NOT NULL,x REAL NOT NULL,y REAL NOT NULL,"
                      "PRIMARY KEY(account_key,unit_set))")
+
+    @staticmethod
+    def _ensure_graph_starts(conn: sqlite3.Connection) -> None:
+        # View metadata is additive; existing records and shared events stay intact.
+        conn.execute("CREATE TABLE IF NOT EXISTS graph_starts ("
+                     "account_set TEXT PRIMARY KEY,start TEXT NOT NULL)")
 
     @staticmethod
     def _validate_database(conn: sqlite3.Connection) -> None:
@@ -277,6 +308,14 @@ class Repository:
                 _validate_map_unit_key(unit_set)
                 if any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in (x, y)):
                     raise ValueError("Database contains an invalid account position.")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='graph_starts'").fetchone():
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(graph_starts)")}
+            if not {"account_set", "start"}.issubset(columns):
+                raise ValueError("Database is missing required graph_starts fields.")
+            for account_set, start in conn.execute("SELECT account_set,start FROM graph_starts"):
+                _validate_graph_account_key(account_set)
+                if normalize_date(start) != start:
+                    raise ValueError("Database contains an invalid graph starting date.")
         from .sync import require_supported_settings
         require_supported_settings(conn)
 
@@ -343,6 +382,26 @@ class Repository:
         return self._account(self.conn.execute(
             "SELECT a.name,b.units,b.opening_amount,b.opening_at FROM accounts a JOIN account_balances b USING(account_key) "
             "WHERE a.account_key=? AND b.units=?", (_key(name), units)).fetchone())
+
+    def load_graph_starts(self) -> dict[str, str]:
+        """Saved graph starting dates, shared with this file's records."""
+        return dict(self.conn.execute("SELECT account_set,start FROM graph_starts ORDER BY account_set"))
+
+    def graph_start(self, accounts: Iterable[str]) -> str | None:
+        row = self.conn.execute("SELECT start FROM graph_starts WHERE account_set=?",
+                                (graph_account_key(accounts),)).fetchone()
+        return row[0] if row else None
+
+    def save_graph_start(self, accounts: Iterable[str], start: str) -> None:
+        """Remember a start for this unordered set, independently of its units."""
+        key, start = graph_account_key(accounts), normalize_date(start)
+        with self.atomic():
+            existing = {row[0] for row in self.conn.execute("SELECT account_key FROM accounts")}
+            if not set(json.loads(key)).issubset(existing):
+                raise ValueError("Choose accounts from the current file.")
+            self.conn.execute("INSERT INTO graph_starts(account_set,start) VALUES(?,?) "
+                              "ON CONFLICT(account_set) DO UPDATE SET start=excluded.start "
+                              "WHERE start<>excluded.start", (key, start))
 
     def load_map_positions(self, units: Iterable[str] | None = None) -> dict[str, tuple[float, float]]:
         """Read one unit set's layout, initially using the existing arrangement."""
@@ -638,6 +697,7 @@ class Repository:
             source.backup(prepared)
             prepared.execute("PRAGMA foreign_keys = ON")
             self._ensure_map_layouts(prepared)
+            self._ensure_graph_starts(prepared)
             self._validate_database(prepared)
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             if self.path == ":memory:":

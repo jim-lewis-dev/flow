@@ -84,7 +84,7 @@ public final class MainActivity extends Activity {
                 String path = uri.getPath();
                 if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) &&
                     ("/index.html".equals(path) || "/app.js".equals(path) ||
-                     "/experimental.js".equals(path) || "/style.css".equals(path))) {
+                     "/experimental.js".equals(path) || "/graphs.js".equals(path) || "/style.css".equals(path))) {
                     try {
                         String mime = path.endsWith(".js") ? "application/javascript" :
                                       path.endsWith(".css") ? "text/css" : "text/html";

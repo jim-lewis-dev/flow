@@ -119,7 +119,7 @@ class MobileTests(unittest.TestCase):
         self.store.dispatch('view',dict(as_of='2026-10-28',basis='Including Pending'))
         battery=next(a for a in self.store.state()['accounts'] if a['name']=='Battery')
         self.assertEqual((battery['confirmed'],battery['balance']), ('90','85'))
-        graph=self.store.graph(dict(pairs=[['Battery','Wh']],basis='Including Pending'))
+        graph=self.store.graph(dict(pairs=[['Battery','Wh']],basis='Including Pending',fit=True))
         self.assertEqual([p[1] for p in graph['series'][0]['points']], ['100','90','85'])
         for combined in (False, True):
             with self.subTest(combined=combined), self.assertRaisesRegex(ValueError,'starting balance'):
