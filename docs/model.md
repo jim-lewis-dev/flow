@@ -78,7 +78,8 @@ The current schema has eight persistent tables; [`schema.sql`](../flowledger/sch
 | `tags` | Reusable tag names. |
 | `flow_tags` | Ordered tag assignments. |
 | `audit` | Before/after record of saved changes. |
-| `account_positions` | Saved map coordinates, keyed by account identity. |
+| `account_positions` | Initial map coordinates, keyed by account identity. |
+| `unit_map_positions` | Saved map coordinates, keyed by account and selected unit set. |
 
 `Repository.save_flow` validates and writes a flow, its endpoint/unit entries, tags, and audit entry in one SQLite transaction. Failed writes roll back together. Session undo/redo can restore record and view changes but is not a permanent history of UI actions. The audit table preserves saved record changes.
 
@@ -86,4 +87,8 @@ Account lists, learned suggestions, and ledger filters use current saved flow re
 
 CSV/JSON import requires units. The preview distinguishes new records, duplicates, conflicts, similar records, and invalid rows; approved entries commit atomically. Data export contains flows; use database backup to preserve anchors, audit, and map positions as well. flow opens the current database format (schema 8); incompatible files are rejected without conversion.
 
-The Experimental tab reads matching saved flows and animates them without changing flow records. Dropping a node saves the map positions in the same database; session undo/redo saves the restored layout too. Coordinates are normalized to the map dimensions and can extend outside the original canvas. Each account has one position shared across units. New accounts receive an automatic position; filtering never discards the stored arrangement. Zoom, playback, and filter settings remain session-only. Database backup and restore include the layout. Negative pulses move in the reverse direction and use absolute magnitude for sizing; zero events use stationary hollow markers. Account hover balances come from all eligible saved flows at the selected time; its displayed In/Out totals use only flows selected for the animation, with actual transfer direction and nonnegative magnitudes.
+The Experimental tab reads matching saved flows and animates them without changing flow records. Dropping a node saves positions for the selected unit set in the same database; session undo/redo saves the restored layout too. Unit sets use sorted, unique, case-sensitive unit names encoded as JSON, so order and duplicates do not change their identity. An unarranged set starts from the initial account positions. Existing files gain the layout table automatically without changing their records or shared history.
+
+Coordinates are normalized to the map dimensions and can extend outside the original canvas. New accounts receive an automatic position; date, status, and ledger filters do not discard the saved arrangement. Zoom, playback, and filter settings remain session-only. Database backup and restore include all layouts, and paired devices synchronize layout edits. Update all paired devices before saving these layouts.
+
+Negative pulses move in the reverse direction and use absolute magnitude for sizing; zero events use stationary hollow markers. Account hover balances come from all eligible saved flows at the selected time; its displayed In/Out totals use only flows selected for the animation, with actual transfer direction and nonnegative magnitudes.

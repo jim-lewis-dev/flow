@@ -37,8 +37,7 @@ BASIS = {
     "Including Planned": ("Complete", "Pending", "Planned"),
 }
 MAX_SPEED = 5
-MIN_ZOOM = 0.25
-MAX_ZOOM = 4.0
+MAX_CANVAS_COORDINATE = 2 ** 28
 MAP_HINT = ("Drag nodes | Drag background or scroll to pan | Ctrl-scroll to zoom"
             " | Double-click background to fit | Click pulses to edit")
 
@@ -86,7 +85,8 @@ class ExperimentalView(ttk.Frame):
         self._playing = False
         self._after_id = None
         self._started_at = 0.0
-        self._positions = self.repo.load_map_positions()
+        self._layout_units: tuple[str, ...] | None = None
+        self._positions = self.repo.load_map_positions(self._layout_units)
         self._saved_positions = dict(self._positions)
         self._fit_saved_layout = bool(self._positions)
         self._drag_name: str | None = None
@@ -203,7 +203,7 @@ class ExperimentalView(ttk.Frame):
         scene.columnconfigure(0, weight=1)
         scene.rowconfigure(0, weight=1)
         self.canvas = tk.Canvas(scene, bg=CARD, highlightthickness=0, relief="flat",
-                                xscrollincrement=1, yscrollincrement=1)
+                                xscrollincrement=1, yscrollincrement=1, confine=False)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         xbar = ttk.Scrollbar(scene, orient="horizontal",
                              command=lambda *args: self._scroll_view("x", *args))
@@ -293,7 +293,7 @@ class ExperimentalView(ttk.Frame):
             # Playback can advance between a wheel gesture and Undo. Restoring
             # the camera must leave that live timestamp and pulse position alone.
             self.hide_hover()
-            self._zoom = max(MIN_ZOOM, min(MAX_ZOOM, float(state.get("zoom", 1))))
+            self._zoom = self._safe_zoom(float(state.get("zoom", 1)))
             self._draw_scene(viewport=state.get("viewport", (0, 0)))
             self._history_state = self.get_state()
             return
@@ -309,24 +309,26 @@ class ExperimentalView(ttk.Frame):
         self.basis_var.set(state.get("basis", "Confirmed"))
         self.speed_var.set(max(0, min(MAX_SPEED, int(state.get("speed", 1)))))
         self.speed_label_var.set(f"{self.speed_var.get()}x")
-        positions = state.get("positions", self._positions)
-        self._positions = {name: (float(pos[0]), float(pos[1]))
-                           for name, pos in positions.items()}
-        self._zoom = max(MIN_ZOOM, min(MAX_ZOOM, float(state.get("zoom", 1))))
+        same_layout = tuple(sorted(set(self._restore_units))) == self._layout_units
+        if same_layout and "positions" in state:
+            self._positions = {name: (float(pos[0]), float(pos[1]))
+                               for name, pos in state["positions"].items()}
+        self._zoom = self._safe_zoom(float(state.get("zoom", 1)))
         self._initialized_dates = True
         self._load_data(reset_index=True)
+        self._zoom = self._safe_zoom(float(state.get("zoom", 1)))
         self._index = min(max(-1, int(state.get("index", -1))), len(self._groups) - 1)
         self._progress = 0.55 if self._index >= 0 else 0.0
         self._stepped = self._index >= 0
         self._draw_scene(viewport=state.get("viewport", (0, 0)))
         self._update_progress()
-        if current["positions"] != self.get_state()["positions"]:
+        if same_layout and current["positions"] != self.get_state()["positions"]:
             self._save_positions()
         self._history_state = self.get_state()
 
     def reload_positions(self) -> None:
         """Use the restored database's layout without carrying over this file's map."""
-        self._positions = self.repo.load_map_positions()
+        self._positions = self.repo.load_map_positions(self._layout_units)
         self._saved_positions = dict(self._positions)
         self._fit_saved_layout = True
         self._drag_name = self._drag_before = None
@@ -336,7 +338,7 @@ class ExperimentalView(ttk.Frame):
         """Keep an active drag while other received node positions update."""
         if not self._sync_enabled():
             return
-        saved = self.repo.load_map_positions()
+        saved = self.repo.load_map_positions(self._layout_units)
         dragging = self._drag_name
         changed = False
         for name in set(self._saved_positions) | set(saved):
@@ -370,7 +372,7 @@ class ExperimentalView(ttk.Frame):
         def save():
             proposed = positions
             if self._sync_enabled():
-                current = self.repo.load_map_positions()
+                current = self.repo.load_map_positions(self._layout_units)
                 original = ({name: tuple(point) for name, point in before["positions"].items()}
                             if before is not None else self._saved_positions)
                 changes = {name for name in set(proposed) | set(original)
@@ -388,7 +390,7 @@ class ExperimentalView(ttk.Frame):
                     else:
                         merged.pop(name, None)
                 proposed = merged
-            self.repo.save_map_positions(proposed)
+            self.repo.save_map_positions(proposed, self._layout_units)
             return proposed
 
         try:
@@ -424,7 +426,7 @@ class ExperimentalView(ttk.Frame):
             names = {account["name"] for account in self.repo.list_accounts()}
             # Undo can remove an account and cascade its stored position. Redo
             # restores the account, so restore its remembered layout as well.
-            returned = (self._saved_positions.keys() & names) - self.repo.load_map_positions().keys()
+            returned = (self._saved_positions.keys() & names) - self.repo.load_map_positions(self._layout_units).keys()
             if returned:
                 self._save_positions()
         self._history_state = self.get_state()
@@ -515,6 +517,14 @@ class ExperimentalView(ttk.Frame):
                 self._setting_dates = False
             self._initialized_dates = True
         self._refresh_units(visible)
+        layout_units = tuple(self.selected_units())
+        if layout_units != self._layout_units:
+            # Positions belong to an exact unit set, never to the selection order.
+            # Changing the selection only loads its layout; it is not a layout edit.
+            self._layout_units = layout_units
+            self.reload_positions()
+            self._fit_saved_layout = bool(self._positions)
+            self._zoom = 1.0
         try:
             start = normalize_graph_date(self.from_var.get())
             end = normalize_graph_date(self.through_var.get())
@@ -637,8 +647,17 @@ class ExperimentalView(ttk.Frame):
         (self.canvas.xview if axis == "x" else self.canvas.yview)(*args)
         self._notify(before, "Pan flow map")
 
+    def _safe_zoom(self, zoom: float) -> float:
+        """Guard Tk's integer drawing range, not a user-facing zoom range."""
+        if not math.isfinite(zoom) or zoom <= 0:
+            return self._zoom
+        extent = max(self._scene_width, self._scene_height, 1)
+        for name in self._positions:
+            extent = max(extent, *(abs(value) + 200 for value in self._xy(name)))
+        return min(max(zoom, 1e-12), MAX_CANVAS_COORDINATE / extent)
+
     def _zoom_at(self, factor: float, x: int, y: int) -> None:
-        zoom = max(MIN_ZOOM, min(MAX_ZOOM, self._zoom * factor))
+        zoom = self._safe_zoom(self._zoom * factor)
         if math.isclose(zoom, self._zoom):
             return
         world_x = self.canvas.canvasx(x) / self._zoom
@@ -660,15 +679,15 @@ class ExperimentalView(ttk.Frame):
 
     def _fit_scene(self) -> None:
         left, top, right, bottom = self._scene_bounds()
-        self._zoom = max(MIN_ZOOM, min(MAX_ZOOM,
-            self.canvas.winfo_width() / (right - left),
-            self.canvas.winfo_height() / (bottom - top)))
+        self._zoom = self._safe_zoom(min(
+            self.canvas.winfo_width() / max(1, right - left),
+            self.canvas.winfo_height() / max(1, bottom - top)))
         self._draw_scene(viewport=(
             (left + right - self.canvas.winfo_width() / self._zoom) / 2,
             (top + bottom - self.canvas.winfo_height() / self._zoom) / 2))
 
     def _canvas_font(self, size: int, *, bold: bool = False) -> tuple:
-        font = (FONT, max(6, round(size * self._zoom)))
+        font = (FONT, max(6, min(128, round(size * self._zoom))))
         return font + ("bold",) if bold else font
 
     def _segment(self, source: str, target: str, directed_pairs: set) -> tuple[float, ...]:

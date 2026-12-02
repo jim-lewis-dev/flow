@@ -74,6 +74,30 @@ class DatabaseFormatTests(unittest.TestCase):
             Repository(path)
         self.assertEqual(path.read_bytes(), before)
 
+    def test_existing_v8_layout_opens_and_restores_without_record_changes(self):
+        path = self.root / "existing.sqlite3"
+        repo = Repository(path)
+        record = repo.save_flow(dict(from_account="Tank", to_account="Glass", amount="1", units="L"))
+        repo.save_map_positions({"Tank": (1.25, -0.2)})
+        audit = repo.history()
+        repo.conn.execute("DROP TABLE unit_map_positions")
+        repo.close()
+        old_bytes = path.read_bytes()
+        active = Repository(self.root / "active.sqlite3")
+        self.addCleanup(active.close)
+        active.restore(path)
+        self.assertEqual(path.read_bytes(), old_bytes)
+        self.assertEqual(active.load_map_positions(["L"]), {"Tank": (1.25, -0.2)})
+        active.save_map_positions({"Tank": (5, 7)}, ["L"])
+        self.assertEqual(active.load_map_positions(["L"]), {"Tank": (5.0, 7.0)})
+        reopened = Repository(path)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.list_flows(), [record])
+        self.assertEqual(reopened.history(), audit)
+        self.assertEqual(reopened.load_map_layouts(), {})
+        self.assertEqual(reopened.load_map_positions(["L"]), {"Tank": (1.25, -0.2)})
+        self.assertEqual(reopened.conn.execute("PRAGMA user_version").fetchone()[0], 8)
+
 
 if __name__ == "__main__":
     unittest.main()

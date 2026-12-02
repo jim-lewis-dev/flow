@@ -12,6 +12,13 @@ CREATE TABLE account_positions (
     x REAL NOT NULL,
     y REAL NOT NULL
 );
+CREATE TABLE unit_map_positions (
+    account_key TEXT NOT NULL REFERENCES accounts(account_key) ON DELETE CASCADE,
+    unit_set TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    PRIMARY KEY(account_key, unit_set)
+);
 CREATE TABLE account_balances (
     account_key TEXT NOT NULL REFERENCES accounts(account_key),
     units TEXT NOT NULL CHECK(typeof(units) = 'text' AND length(trim(units)) > 0),

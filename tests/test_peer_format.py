@@ -134,6 +134,28 @@ class PeerFormatTests(unittest.TestCase):
             self.assertEqual(repo.get_flow(record['flow_id']), record)
             self.assertEqual(store.inventory(repo), [])
 
+    def test_existing_shared_file_adds_layout_storage_without_rewriting_history(self):
+        path = self.root / 'existing-shared.sqlite3'
+        with closing(Repository(path)) as repo:
+            row = repo.save_flow(dict(from_account='A', to_account='B', amount='1', units='L'))
+            identifier = store.share(repo, 'Water')
+            repo.save_flow(dict(row, notes='Keep this edit'))
+            original, events = store.seed(repo), store.missing(repo, [])
+            repo.conn.execute('DROP TABLE unit_map_positions')
+        with closing(Repository(path)) as repo:
+            self.assertEqual(store.dataset(repo), identifier)
+            self.assertEqual(store.seed(repo), original)
+            self.assertEqual(store.missing(repo, []), events)
+            repo.save_map_positions({'A': (4, -3)}, ['L'])
+            with closing(Repository(self.root / 'join-layout.sqlite3')) as other:
+                store.join(other, store.seed(repo))
+                store.receive(other, store.missing(repo, []))
+                self.assertEqual(other.load_map_positions(['L']), {'A': (4.0, -3.0)})
+                self.assertEqual(other.list_flows(), repo.list_flows())
+            with closing(sqlite3.connect(path)) as raw:
+                with self.assertRaisesRegex(sqlite3.OperationalError, 'flow_peer_write_allowed'):
+                    raw.execute('UPDATE unit_map_positions SET x=9')
+
 
 if __name__ == '__main__':
     unittest.main()

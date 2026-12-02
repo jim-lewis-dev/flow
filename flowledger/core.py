@@ -45,6 +45,27 @@ def _key(value: str) -> str:
     return value.strip().casefold()
 
 
+def map_unit_key(units: Iterable[str]) -> str:
+    """Identify a selected unit set without depending on its selection order."""
+    if isinstance(units, str):
+        units = [units]
+    try:
+        selected = sorted({_name(unit, "Units") for unit in units})
+    except TypeError as exc:
+        raise ValueError("Map units must be a collection of unit names.") from exc
+    return json.dumps(selected, ensure_ascii=True, separators=(",", ":"))
+
+
+def _validate_map_unit_key(value: str) -> None:
+    try:
+        units = json.loads(value)
+        valid = isinstance(units, list) and map_unit_key(units) == value
+    except (TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError("Invalid map unit set.")
+
+
 def parse_quantity(text: Any, allow_negative: bool = True) -> Decimal:
     """Read an exact quantity without assuming currency or decimal precision.
 
@@ -196,12 +217,22 @@ class Repository:
                 schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
                 self.conn.executescript("BEGIN IMMEDIATE;\n" + schema + "\nCOMMIT;")
             self._validate_database(self.conn)
+            self._ensure_map_layouts(self.conn)
             if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_meta'").fetchone():
                 from .sync import SyncState
                 SyncState(self)
         except Exception:
             self.conn.close()
             raise
+
+    @staticmethod
+    def _ensure_map_layouts(conn: sqlite3.Connection) -> None:
+        # An additive layout table preserves the existing v8 records and peer
+        # history. Existing coordinates remain the starting layout for new sets.
+        conn.execute("CREATE TABLE IF NOT EXISTS unit_map_positions ("
+                     "account_key TEXT NOT NULL REFERENCES accounts(account_key) ON DELETE CASCADE,"
+                     "unit_set TEXT NOT NULL,x REAL NOT NULL,y REAL NOT NULL,"
+                     "PRIMARY KEY(account_key,unit_set))")
 
     @staticmethod
     def _validate_database(conn: sqlite3.Connection) -> None:
@@ -238,6 +269,14 @@ class Repository:
         for row in conn.execute("SELECT x,y FROM account_positions"):
             if any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in row):
                 raise ValueError("Database contains an invalid account position.")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unit_map_positions'").fetchone():
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(unit_map_positions)")}
+            if not {"account_key", "unit_set", "x", "y"}.issubset(columns):
+                raise ValueError("Database is missing required unit_map_positions fields.")
+            for unit_set, x, y in conn.execute("SELECT unit_set,x,y FROM unit_map_positions"):
+                _validate_map_unit_key(unit_set)
+                if any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in (x, y)):
+                    raise ValueError("Database contains an invalid account position.")
         from .sync import require_supported_settings
         require_supported_settings(conn)
 
@@ -305,13 +344,29 @@ class Repository:
             "SELECT a.name,b.units,b.opening_amount,b.opening_at FROM accounts a JOIN account_balances b USING(account_key) "
             "WHERE a.account_key=? AND b.units=?", (_key(name), units)).fetchone())
 
-    def load_map_positions(self) -> dict[str, tuple[float, float]]:
-        """Account-node positions shared by all units in this database."""
+    def load_map_positions(self, units: Iterable[str] | None = None) -> dict[str, tuple[float, float]]:
+        """Read one unit set's layout, initially using the existing arrangement."""
+        if units is not None:
+            positions = {name: (x, y) for name, x, y in self.conn.execute(
+                "SELECT a.name,p.x,p.y FROM unit_map_positions p JOIN accounts a USING(account_key) "
+                "WHERE p.unit_set=? ORDER BY a.account_key", (map_unit_key(units),))}
+            if positions:
+                return positions
         return {name: (x, y) for name, x, y in self.conn.execute(
             "SELECT a.name,p.x,p.y FROM account_positions p JOIN accounts a USING(account_key) "
             "ORDER BY a.account_key")}
 
-    def save_map_positions(self, positions: Mapping[str, tuple[float, float]]) -> None:
+    def load_map_layouts(self) -> dict[str, dict[str, tuple[float, float]]]:
+        """Return explicitly saved unit-set layouts for view refresh detection."""
+        layouts = {}
+        for units, name, x, y in self.conn.execute(
+                "SELECT p.unit_set,a.name,p.x,p.y FROM unit_map_positions p "
+                "JOIN accounts a USING(account_key) ORDER BY p.unit_set,a.account_key"):
+            layouts.setdefault(units, {})[name] = (x, y)
+        return layouts
+
+    def save_map_positions(self, positions: Mapping[str, tuple[float, float]],
+                           units: Iterable[str] | None = None) -> None:
         """Replace the saved layout without editing flows, anchors or their audit.
 
         Coordinates are relative to the scene size and may extend past its initial
@@ -319,6 +374,7 @@ class Repository:
         """
         if not isinstance(positions, Mapping):
             raise ValueError("Account positions must map names to coordinates.")
+        unit_set = None if units is None else map_unit_key(units)
         normalized = {}
         for name, point in positions.items():
             key = _key(_name(name, "Account"))
@@ -339,14 +395,24 @@ class Repository:
             accounts = {row[0] for row in self.conn.execute("SELECT account_key FROM accounts")}
             if normalized.keys() - accounts:
                 raise ValueError("Account positions must refer to existing accounts.")
-            current = {key: (x, y) for key, x, y in self.conn.execute("SELECT account_key,x,y FROM account_positions")}
+            table = "account_positions" if unit_set is None else "unit_map_positions"
+            suffix = "" if unit_set is None else " AND unit_set=?"
+            args = () if unit_set is None else (unit_set,)
+            current = {key: (x, y) for key, x, y in self.conn.execute(
+                f"SELECT account_key,x,y FROM {table}" + ("" if unit_set is None else " WHERE unit_set=?"), args)}
+            if unit_set is not None and not current:
+                initial = {key: (x, y) for key, x, y in self.conn.execute("SELECT account_key,x,y FROM account_positions")}
+                if normalized == initial:
+                    return
             for key in current.keys() - normalized.keys():
-                self.conn.execute("DELETE FROM account_positions WHERE account_key=?", (key,))
+                self.conn.execute(f"DELETE FROM {table} WHERE account_key=?" + suffix, (key, *args))
             for key, point in normalized.items():
                 if current.get(key) != point:
-                    self.conn.execute("INSERT INTO account_positions VALUES(?,?,?) "
-                                      "ON CONFLICT(account_key) DO UPDATE SET x=excluded.x,y=excluded.y",
-                                      (key, *point))
+                    columns = "account_key,x,y" if unit_set is None else "account_key,unit_set,x,y"
+                    keys = "account_key" if unit_set is None else "account_key,unit_set"
+                    values = (key, *args, *point)
+                    self.conn.execute(f"INSERT INTO {table}({columns}) VALUES({','.join('?' for _ in values)}) "
+                                      f"ON CONFLICT({keys}) DO UPDATE SET x=excluded.x,y=excluded.y", values)
 
     def save_account(self, name: str, opening_amount: Any | None = None,
                      opening_at: str = DEFAULT_ANCHOR, units: str = "USD") -> dict:
@@ -571,6 +637,7 @@ class Repository:
             # Validate the whole candidate before making any live-data changes.
             source.backup(prepared)
             prepared.execute("PRAGMA foreign_keys = ON")
+            self._ensure_map_layouts(prepared)
             self._validate_database(prepared)
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             if self.path == ":memory:":

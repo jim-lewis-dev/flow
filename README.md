@@ -108,7 +108,9 @@ Select one unit, Ctrl-click to add or remove units, or Shift-select a range. The
 
 Play, pause, or step through the timeline. Hover accounts for balances and totals, or pulses for records. Click a pulse to edit its flow.
 
-Drag accounts to arrange the map; positions are saved in the database. Drag the background or scroll to pan, Ctrl-scroll to zoom, and double-click empty space to fit. Playback does not alter records.
+Drag accounts to arrange the map. Each selected set of units remembers its own layout in the database; selecting the same units in a different order uses the same layout. Your existing arrangement provides the starting layout for new combinations.
+
+Drag the background or scroll to pan, Ctrl-scroll to zoom, and double-click empty space to fit. You can move beyond the original canvas and zoom out to see a wide arrangement. Playback does not alter records.
 
 In the camp map, Wh follows energy from Sun through Battery and the equipment to Heat. L follows Fresh tank through Drinking, Cooking, and Washing, with wash water collected in Waste tank. Select both units to watch energy and water together. Cooking carries both resources, with separate balances for each.
 
