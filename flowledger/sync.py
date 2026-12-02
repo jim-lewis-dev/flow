@@ -58,12 +58,12 @@ class SyncState:
         conn.create_function('flow_peer_event_write_allowed', 1,
                              lambda payload: int(self._peer_event_payload is not None and payload == self._peer_event_payload))
         if self.tracking:
-            # Files shared before unit-set layouts already have their ordinary
-            # write guards. Protect the additive table without touching history.
-            for op in ('INSERT', 'UPDATE', 'DELETE'):
-                conn.execute(f'CREATE TRIGGER IF NOT EXISTS peer_guard_unit_map_positions_{op.lower()} '
-                             f'BEFORE {op} ON unit_map_positions WHEN flow_peer_write_allowed()<>3 BEGIN '
-                             "SELECT RAISE(ABORT,'Update flow before editing this shared file.'); END")
+            # Additive view metadata needs the same write protection as records.
+            for table in ('unit_map_positions', 'graph_starts'):
+                for op in ('INSERT', 'UPDATE', 'DELETE'):
+                    conn.execute(f'CREATE TRIGGER IF NOT EXISTS peer_guard_{table}_{op.lower()} '
+                                 f'BEFORE {op} ON {table} WHEN flow_peer_write_allowed()<>3 BEGIN '
+                                 "SELECT RAISE(ABORT,'Update flow before editing this shared file.'); END")
         conn.create_function(self._prefix + '_active', 0, lambda: int(self._capturing and not self._muted))
         conn.create_function(self._prefix + '_row', -1, lambda *v: _json(v))
         conn.execute(f'CREATE TEMP TABLE {self._journal}(sequence INTEGER PRIMARY KEY,table_name TEXT,before_json TEXT,after_json TEXT)')
@@ -213,7 +213,7 @@ class SyncState:
                 pass
             elif not isinstance(value, str) or '\x00' in value:
                 raise ValueError('Invalid synchronized field.')
-        from .core import normalize_flow_date, normalize_date, quantity_text, STATUSES, _validate_map_unit_key
+        from .core import normalize_flow_date, normalize_date, quantity_text, STATUSES, _validate_map_unit_key, _validate_graph_account_key
         if table == 'flows':
             uuid.UUID(row['flow_id'])
             normalize_flow_date(row['date'])
@@ -229,6 +229,10 @@ class SyncState:
         elif table in ('accounts', 'categories', 'tags'):
             if not row['name'].strip() or row['name'].strip().casefold() != key[0]:
                 raise ValueError('Invalid named record.')
+        elif table == 'graph_starts':
+            _validate_graph_account_key(row['account_set'])
+            if normalize_date(row['start']) != row['start']:
+                raise ValueError('Invalid graph starting date.')
         elif table == 'unit_map_positions':
             _validate_map_unit_key(row['unit_set'])
 

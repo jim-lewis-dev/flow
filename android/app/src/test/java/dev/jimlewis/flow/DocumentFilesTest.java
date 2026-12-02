@@ -306,6 +306,65 @@ public class DocumentFilesTest {
         assertFalse(new File(root, "flow.sqlite3").exists());
     }
 
+    private JSONObject selectGraph(String key, String pairs) throws Exception {
+        return files.request("graph_selection", new JSONObject().put("current", key).put("pairs", new JSONArray(pairs)))
+            .getJSONObject("result");
+    }
+
+    @Test public void graphSelectionsStayLocalPerFileAcrossRestartIncludingEmptySelection() throws Exception {
+        assertTrue(state(files.request("init", new JSONObject())).isNull("graph_selection"));
+        selectGraph("flow.sqlite3", "[[\"Cash\",\"USD\"],[\"Battery\",\"Wh\"]]");
+        write(new File(root, "camp.sqlite3").toPath(), "camp-records");
+        JSONObject camp = state(files.request("open_dataset", new JSONObject().put("name", "camp.sqlite3")));
+        assertTrue(camp.isNull("graph_selection"));
+        selectGraph("camp.sqlite3", "[]");
+        assertEquals(0, restartAndOpen().getJSONArray("graph_selection").length());
+        JSONObject money = state(files.request("open_dataset", new JSONObject().put("name", "flow.sqlite3")));
+        assertEquals("[[\"Cash\",\"USD\"],[\"Battery\",\"Wh\"]]", money.getJSONArray("graph_selection").toString());
+        assertEquals("phone-only", read(new File(root, "flow.sqlite3").toPath()));
+        assertEquals("camp-records", read(new File(root, "camp.sqlite3").toPath()));
+        JSONObject selection = files.request("graph_selection", new JSONObject().put("current", "flow.sqlite3"))
+            .getJSONObject("result");
+        assertEquals(money.getJSONArray("graph_selection").toString(), selection.getJSONArray("pairs").toString());
+    }
+
+    @Test public void graphSelectionsRejectLateWritesAndResetWhenTheFileIsDeleted() throws Exception {
+        selectGraph("flow.sqlite3", "[[\"Cash\",\"USD\"]]");
+        write(new File(root, "camp.sqlite3").toPath(), "camp-records");
+        files.request("open_dataset", new JSONObject().put("name", "camp.sqlite3"));
+        assertThrows(IOException.class, () -> selectGraph("flow.sqlite3", "[]"));
+        assertTrue(state(files.request("init", new JSONObject())).isNull("graph_selection"));
+        files.request("delete_dataset", new JSONObject().put("name", "flow.sqlite3"));
+        write(new File(root, "flow.sqlite3").toPath(), "new-records");
+        JSONObject recreated = state(files.request("open_dataset", new JSONObject().put("name", "flow.sqlite3")));
+        assertTrue(recreated.isNull("graph_selection"));
+    }
+
+    @Test public void documentGraphSelectionDoesNotWriteOrDirtyItsSource() throws Exception {
+        Uri first = document("Documents/one/money.sqlite3", "first");
+        Uri second = document("Documents/two/money.sqlite3", "second");
+        String firstKey = state(files.open(first)).getString("dataset");
+        provider.failWrites = true;
+        selectGraph(firstKey, "[[\"Cash\",\"USD\"]]");
+        assertFalse(state(files.request("init", new JSONObject())).getBoolean("file_pending"));
+        assertEquals("first", content(first));
+        JSONObject secondState = state(files.open(second));
+        assertTrue(secondState.isNull("graph_selection"));
+        selectGraph(secondState.getString("dataset"), "[]");
+        JSONObject reopened = state(files.request("open_document", new JSONObject().put("key", firstKey)));
+        assertEquals("[[\"Cash\",\"USD\"]]", reopened.getJSONArray("graph_selection").toString());
+        assertFalse(reopened.getBoolean("file_pending"));
+        assertEquals("first", content(first));
+        assertEquals("second", content(second));
+    }
+
+    @Test public void invalidGraphSelectionDoesNotReplaceTheSavedSelection() throws Exception {
+        selectGraph("flow.sqlite3", "[[\"Cash\",\"USD\"]]");
+        assertThrows(IOException.class, () -> selectGraph("flow.sqlite3", "[[\"Cash\"]]"));
+        assertThrows(IOException.class, () -> selectGraph("flow.sqlite3", "[[42,\"USD\"]]"));
+        assertEquals("[[\"Cash\",\"USD\"]]", state(files.request("init", new JSONObject())).getJSONArray("graph_selection").toString());
+    }
+
     public static final class TestDocuments extends ContentProvider {
         final Map<Uri, File> documents = new HashMap<>();
         boolean failReads, failWrites, partialFailure;

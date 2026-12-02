@@ -79,9 +79,9 @@ Files kept only in flow's private folder need Save As before uninstalling or
 clearing app data.
 Installing an update over the existing app preserves them.
 
-Files use schema 8, including saved account positions. Other database formats
+Files use schema 8, including saved account positions and graph starts. Other database formats
 are rejected without conversion. Records, starting balances, audit history,
-units, and map positions travel together.
+units, map positions, and remembered graph starts travel together.
 
 ## Share directly with another phone or computer
 
@@ -165,10 +165,11 @@ for firewall ports and offline behavior.
 - **Accounts:** each account/unit pair has its own balance. Tap to edit the
   starting date and balance; blank means unknown. Set **As of** to include
   future pending or planned records.
-- **Graphs:** select account/unit pairs and a status basis. Different units
-  have separate plots. **Show combined balances within each unit** adds a
-  total alongside the individual account lines. Touch for exact values;
-  pinch to zoom, drag to pan, and use Fit to restore the full range.
+- **Graphs:** select accounts and units; names and line colors appear above
+  the plots. Different units have separate plots. **Show combined balances
+  per unit** adds totals alongside the individual lines. Tap for exact values,
+  drag to pan, or pinch to zoom. **Expand** gives the graph the screen and
+  supports landscape viewing.
 - **Files:** create, open, switch, save a file in another location, or join a
   synchronized file. Delete removes only a local phone file.
 - **Experimental:** play transfers between account nodes. It uses the current
@@ -178,6 +179,19 @@ Complete, Pending, Planned, and Canceled retain their desktop meanings. Canceled
 records affect no balances. Unknown starting balances remain unknown. Quantities
 stay exact decimal strings across the phone interface; only graph coordinates
 use floating point.
+
+Graph ranges accept dates and times through seconds. The end defaults to
+**Present**. Each selected set of accounts remembers its starting date in the
+database, regardless of selection order or units. This preference travels with
+the file and syncs between updated devices; the last account/unit selection
+stays on this phone. A new file starts with no accounts selected.
+
+**Fit** shows the available flow dates with space above and below the balances.
+Starting balances still determine the values, but older starting-balance dates
+do not extend the view when flows are available. Fit changes the current view
+and date fields; it does not overwrite the remembered start. Editing **From**
+saves a new start for that account set. Keep paired desktop and phone versions
+current so they can exchange this preference.
 
 ## Experimental
 
@@ -213,7 +227,8 @@ iPhone build, hosted cloud service, or Play Store release.
 ## Checks for this build
 
 - The test suite includes portable Python adapter tests and DOM event checks for
-  dropdowns, the edit footer, combined graphs, and shared-file interactions.
+  dropdowns, the edit footer, shared-file interactions, graph gestures, precise
+  axis labels, date preferences, and delayed responses after selection changes.
 - Python tests cover records, exact quantities, balances, graphs, map
   positions, partial dates, file switching, and validated SQLite round trips.
   Sharing checks cover device pairing, shared-file identities, joining,

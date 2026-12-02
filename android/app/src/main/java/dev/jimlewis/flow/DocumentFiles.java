@@ -30,7 +30,7 @@ final class DocumentFiles {
     interface Engine { JSONObject call(String action, JSONObject args) throws Exception; }
     private static final Set<String> WRITES = new HashSet<>(Arrays.asList(
         "add_flow", "update_flow", "copy_flow", "delete_flow", "save_anchor",
-        "save_positions", "undo", "redo"));
+        "save_positions", "save_graph_start", "undo", "redo"));
     private final Context context;
     private final File root;
     private final SharedPreferences prefs;
@@ -72,9 +72,41 @@ final class DocumentFiles {
     }
     private JSONObject state() throws Exception { return checked("init", new JSONObject()); }
 
+    private static String selectionKey(String key) {
+        // A shared file can be renamed without changing its dataset identity.
+        if (key.startsWith("shared:") && key.contains("/")) key = key.substring(0, key.indexOf('/'));
+        return "graph-selection:" + key;
+    }
+
+    private Object graphSelection(String key) throws Exception {
+        String saved = key.isEmpty() ? null : prefs.getString(selectionKey(key), null);
+        return saved == null ? JSONObject.NULL : new JSONArray(saved);
+    }
+
+    private JSONObject graphSelection(JSONObject args) throws Exception {
+        if (current.isEmpty() || !current.equals(args.optString("current")))
+            throw new IOException("The active file changed. Open Graphs again.");
+        if (args.has("pairs")) {
+            JSONArray pairs = args.getJSONArray("pairs");
+            for (int i = 0; i < pairs.length(); i++) {
+                JSONArray pair = pairs.getJSONArray(i);
+                if (pair.length() != 2 || !(pair.get(0) instanceof String) || !(pair.get(1) instanceof String) ||
+                    pair.getString(0).isEmpty() || pair.getString(1).isEmpty())
+                    throw new IOException("Choose an account and unit.");
+            }
+            // This selection belongs to this phone, not to the SQLite file.
+            // Store [] explicitly so an intentionally cleared selection stays clear.
+            if (!prefs.edit().putString(selectionKey(current), pairs.toString()).commit())
+                throw new IOException("Could not remember the graph selection. Free some phone storage and try again.");
+        }
+        return new JSONObject().put("ok", true).put("result",
+            new JSONObject().put("pairs", graphSelection(current)));
+    }
+
     JSONObject request(String action, JSONObject args) throws Exception {
         if (!ready) initialize();
         if ("init".equals(action)) return decorate(state());
+        if ("graph_selection".equals(action)) return graphSelection(args);
         if ("retry_save".equals(action)) {
             flush();
             return decorate(state());
@@ -83,6 +115,7 @@ final class DocumentFiles {
         if ("delete_dataset".equals(action)) {
             JSONObject response = engine.call(action, args);
             if (response.getBoolean("ok")) {
+                prefs.edit().remove(selectionKey(args.getString("name"))).commit();
                 String next = response.getJSONObject("result").getJSONObject("state").getString("dataset");
                 if (!next.equals(current)) warning = "";
                 selected(next);
@@ -266,6 +299,7 @@ final class DocumentFiles {
         JSONObject result = response.optJSONObject("result");
         JSONObject state = result == null ? null : result.optJSONObject("state");
         if (state == null) return response;
+        state.put("graph_selection", graphSelection(state.getString("dataset")));
         JSONArray files = state.optJSONArray("local_files");
         if (files == null) {
             files = new JSONArray();

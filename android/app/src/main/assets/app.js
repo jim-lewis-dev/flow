@@ -24,8 +24,11 @@ function advanceRevision(previous,next,shown,all=false){
 let deletingFile=null;
 const queuedFlowFields=new Map(), queuedAnchorFields=new Map();
 let syncBusy=false, syncPaused=false, syncTimer=null, syncAgain=false;
-const writeActions=new Set(['add_flow','update_flow','copy_flow','delete_flow','save_anchor','save_positions','undo','redo']);
-let graphPairs=[], graphInitialized=false, rangeEdited=false, graphGeneration=0, graphData=null, zoom={lo:0,hi:1};
+const writeActions=new Set(['add_flow','update_flow','copy_flow','delete_flow','save_anchor','save_positions','save_graph_start','undo','redo']);
+let graphPairs=[], graphInitialized=false, graphGeneration=0, graphData=null, graphChart=null, graphDataKey=null;
+let graphView={start:null,end:null,fit:false}, graphExpanded=false, graphSelectionTail=Promise.resolve(), graphDateGeneration=0;
+const graphDateDirty=new Set(), graphDateVersions=new Map();
+let graphInteracting=false, graphReload=false;
 const pending=new Map(), session=String(Date.now())+'-'+Math.random(); let sequence=0, noticeTimer;
 const localNow=()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`; };
 const blank=()=>({date:localNow(),name:'',from_account:'',to_account:'',amount:'',units:'USD',status:'Complete',category:'Uncategorized',tags:[],notes:''});
@@ -256,8 +259,8 @@ function renderFiles(){
   fileControls();
 }
 async function switchDataset(action,args={}){return fileAction(action,args);}
-function resetView(){editorBase=null;anchorBase=null;queuedFlowFields.clear();queuedAnchorFields.clear();experimental.reset();formGeneration++;draft=null;draftDefaults=null;editing=null;submitted='';$('search').value='';Object.values(filters).forEach(s=>s.clear());graphPairs=[];graphInitialized=false;rangeEdited=false;$('graph-combined').checked=false;zoom={lo:0,hi:1};}
-function navigate(next){if(state&&!state.dataset)next='files';if(next!=='files')nearbyStop();page=next;document.querySelectorAll('.page').forEach(n=>n.classList.toggle('active',n.id===page));document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('active',n.dataset.page===page));window.scrollTo(0,0);if(page==='graphs')loadGraph();experimental.setActive(page==='experimental');}
+function resetView(){editorBase=null;anchorBase=null;queuedFlowFields.clear();queuedAnchorFields.clear();experimental.reset();formGeneration++;draft=null;draftDefaults=null;editing=null;submitted='';$('search').value='';Object.values(filters).forEach(s=>s.clear());resetGraphs();}
+function navigate(next){if(state&&!state.dataset)next='files';if(next!=='graphs'&&graphExpanded)setGraphExpanded(false);if(next!=='files')nearbyStop();page=next;document.querySelectorAll('.page').forEach(n=>n.classList.toggle('active',n.id===page));document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('active',n.dataset.page===page));window.scrollTo(0,0);if(page==='graphs')loadGraph();experimental.setActive(page==='experimental');}
 document.querySelectorAll('[data-page]').forEach(n=>n.onclick=()=>navigate(n.dataset.page));
 
 function formData(){const d=Object.fromEntries(fields.map(f=>[f,$('f-'+f).value]));d.tags=d.tags.split(',').map(s=>s.trim()).filter(Boolean);if(editing)d.flow_id=editing;return d;}
@@ -395,60 +398,114 @@ bind('open-file','click',()=>fileAction('pick_open'));
 bind('save-as','click',()=>fileAction('save_as'));
 bind('retry-save','click',async()=>{await act('retry_save');notice('Saved to the selected file.');});
 
-bind('graph-select','click',()=>{
-  const choices=new Map(state.accounts.map(a=>[`${a.name} / ${a.units}`,[a.name,a.units]]));
-  const selected=new Set(graphPairs.map(p=>`${p[0]} / ${p[1]}`));
-  openPicker('Accounts & Units',[...choices.keys()],selected,()=>{graphInitialized=true;graphPairs=[...selected].map(k=>choices.get(k));zoom={lo:0,hi:1};loadGraph();});
-});
-bind('graph-basis','change',()=>{zoom={lo:0,hi:1};return loadGraph();});
-bind('graph-combined','change',()=>{zoom={lo:0,hi:1};return loadGraph();});
-for(const id of ['graph-start','graph-end'])bindDateInput(id,()=>{rangeEdited=true;zoom={lo:0,hi:1};return loadGraph();},message=>$('charts').replaceChildren(el('p','error',message)));
-bind('graph-reset','click',()=>{zoom={lo:0,hi:1};rangeEdited=false;return loadGraph();});
-async function loadGraph(){
-  if(!state?.dataset)return;const gen=++graphGeneration;
-  if(!graphInitialized){const a=state.accounts.find(a=>a.opening_amount!==null);graphPairs=a?[[a.name,a.units]]:[];graphInitialized=true;}
-  graphPairs=graphPairs.filter(p=>state.accounts.some(a=>a.name===p[0]&&a.units===p[1]));
-  $('graph-select').textContent=`Accounts & Units${graphPairs.length?' | '+graphPairs.length:''}`;
-  const args={pairs:graphPairs,basis:$('graph-basis').value,combined:$('graph-combined').checked};
-  if(rangeEdited){if($('graph-start').value)args.start=$('graph-start').value;if($('graph-end').value)args.end=$('graph-end').value;}
-  try{const data=await api('graph',args);if(gen!==graphGeneration)return;graphData=data;if(!rangeEdited){$('graph-start').value=data.start.slice(0,10);$('graph-end').value=data.end.slice(0,10);}drawGraphs();}
-  catch(e){if(gen===graphGeneration)$('charts').replaceChildren(el('p','error',e.message));}
+// A graph's date preference is shared; the selected accounts belong to this phone.
+const graphPairKey=pairs=>JSON.stringify(pairs.map(p=>JSON.stringify(p)).sort());
+function resetGraphs(){
+  graphGeneration++;graphDateGeneration++;graphPairs=[];graphInitialized=false;graphData=null;graphDataKey=null;
+  graphView={start:null,end:null,fit:false};graphDateDirty.clear();graphInteracting=false;graphReload=false;
+  $('graph-start').value='';$('graph-end').value='Present';$('graph-combined').checked=false;
+  setError('graph-error','');setGraphExpanded(false);graphChart?.destroy();graphChart=null;
 }
-const SVG='http://www.w3.org/2000/svg',colors=['#27705c','#9a6842','#6577b3','#ae667e','#8c953a','#408c9e'];
-function svgNode(tag,attrs,text){const n=document.createElementNS(SVG,tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,String(v));if(text!==undefined)n.textContent=text;return n;}
-const timeOf=s=>Date.parse(s.replace(' ','T'));
+function setGraphExpanded(expanded){
+  graphExpanded=expanded;document.body.classList.toggle('graph-expanded',expanded);
+  $('graph-expand').textContent=expanded?'Close':'Expand';$('graph-expand').setAttribute('aria-expanded',String(expanded));
+  graphChart?.setExpanded(expanded);graphChart?.resize();
+}
+function graphLabels(){
+  const nodes=graphPairs.map(([account,unit])=>{
+    const label=el('span','graph-pair'),dot=el('i','graph-swatch');
+    dot.style.background=window.FlowGraphs.colorForPair(account,unit,graphPairs);
+    label.append(dot,document.createTextNode(`${account} (${unit})`));return label;
+  });
+  $('graph-selected').replaceChildren(...(nodes.length?nodes:[document.createTextNode('Select accounts and units')]));
+}
+function saveGraphSelection(){
+  const current=state.dataset,pairs=graphPairs.map(p=>[...p]);
+  state.graph_selection=pairs;
+  graphSelectionTail=graphSelectionTail.catch(()=>{}).then(()=>api('graph_selection',{current,pairs})).catch(error=>{
+    if(state?.dataset===current)setError('graph-error',error.message);
+  });
+}
+bind('graph-select','click',()=>{
+  const choices=new Map(state.accounts.map(a=>[`${a.name} (${a.units})`,[a.name,a.units]]));
+  const selected=new Set(graphPairs.map(p=>`${p[0]} (${p[1]})`));
+  openPicker('Accounts and units',[...choices.keys()],selected,()=>{
+    graphInitialized=true;graphPairs=[...selected].map(k=>choices.get(k));
+    graphDateGeneration++;graphDateDirty.clear();graphView={start:null,end:null,fit:false};
+    saveGraphSelection();loadGraph();
+  });
+});
+bind('graph-basis','change',()=>loadGraph());
+bind('graph-combined','change',()=>loadGraph());
+for(const id of ['graph-start','graph-end']){
+  connectCalendar(id);
+  bind(id,'input',()=>{graphDateDirty.add(id);graphDateVersions.set(id,(graphDateVersions.get(id)||0)+1);});
+  bind(id,'keydown',event=>{if(event.key==='Enter'){event.preventDefault();$(id).blur();}});
+  bind(id,'change',async()=>{
+    const raw=$(id).value,current=state?.dataset,selection=graphPairKey(graphPairs),generation=graphDateGeneration;
+    const version=(graphDateVersions.get(id)||0)+1;graphDateVersions.set(id,version);
+    const isCurrent=()=>generation===graphDateGeneration&&version===graphDateVersions.get(id)&&current===state?.dataset&&selection===graphPairKey(graphPairs);
+    try{
+      const present=id==='graph-end'&&(!raw.trim()||raw.trim().toLowerCase()==='present');
+      if(id==='graph-start'&&!raw.trim())throw new Error('Enter a starting date and time.');
+      const normalized=present?null:(await api('normalize_input',{field:'date',value:raw})).value;
+      if(!isCurrent())return;
+      if(id==='graph-start'){
+        const result=await api('save_graph_start',{current,pairs:graphPairs.map(p=>[...p]),start:normalized});
+        if(!isCurrent())return;
+        graphView.start=null;graphView.fit=false;graphDateDirty.delete(id);$(id).value=normalized;
+        if(result.state)accept(result);else await loadGraph();
+      }else{
+        graphView.end=normalized;graphView.fit=false;graphDateDirty.delete(id);$(id).value=normalized||'Present';
+        await loadGraph();
+      }
+    }catch(error){if(isCurrent())setError('graph-error',error.message);}
+  });
+}
+bind('graph-reset','click',()=>{
+  graphDateGeneration++;graphDateDirty.clear();graphView={start:null,end:null,fit:true};return loadGraph();
+});
+bind('graph-expand','click',()=>setGraphExpanded(!graphExpanded));
+async function loadGraph(){
+  if(!state?.dataset)return;if(graphInteracting){graphReload=true;return;}const gen=++graphGeneration,current=state.dataset;
+  if(!graphInitialized){graphPairs=Array.isArray(state.graph_selection)?state.graph_selection.map(p=>[...p]):[];graphInitialized=true;}
+  const retained=graphPairs.filter(p=>state.accounts.some(a=>a.name===p[0]&&a.units===p[1]));
+  if(retained.length!==graphPairs.length){graphPairs=retained;graphView={start:null,end:null,fit:false};saveGraphSelection();}
+  graphLabels();
+  $('graph-expand').disabled=!graphPairs.length;$('graph-reset').disabled=!graphPairs.length;
+  if(!graphPairs.length){graphData=null;graphDataKey=null;graphChart?.destroy();graphChart=null;$('charts').replaceChildren(el('div','empty','Select accounts and units to graph their balances.'));setError('graph-error','');return;}
+  const args={pairs:graphPairs.map(p=>[...p]),basis:$('graph-basis').value,combined:$('graph-combined').checked};
+  const choiceKey=JSON.stringify([graphPairKey(graphPairs),args.basis,args.combined]);
+  if(graphView.fit)args.fit=true;
+  else{if(graphView.start)args.start=graphView.start;if(graphView.end)args.end=graphView.end;}
+  try{
+    const data=await api('graph',args);if(gen!==graphGeneration||state?.dataset!==current)return;
+    graphData=data;graphDataKey=choiceKey;
+    // Fit is a temporary explicit range, never a write to the shared preference.
+    if(graphView.fit)graphView={start:data.start,end:data.end,fit:false};
+    if(!graphDateDirty.has('graph-start')&&document.activeElement!==$('graph-start'))$('graph-start').value=data.start;
+    if(!graphDateDirty.has('graph-end')&&document.activeElement!==$('graph-end'))$('graph-end').value=graphView.end?data.end:'Present';
+    setError('graph-error','');drawGraphs();
+  }catch(error){if(gen===graphGeneration&&state?.dataset===current){
+    if(graphDataKey!==choiceKey){graphData=null;graphDataKey=null;graphChart?.destroy();graphChart=null;$('charts').replaceChildren();}
+    setError('graph-error',error.message);
+  }}
+}
 function drawGraphs(){
-  if(!graphData?.series.length){$('charts').replaceChildren(el('div','empty','Choose accounts and units to graph their balances.'));return;}
-  const groups=new Map();graphData.series.forEach(s=>{if(!groups.has(s.units))groups.set(s.units,[]);groups.get(s.units).push(s);});
-  const cards=[];for(const [unit,series]of groups){
-    const card=el('div','chart');card.append(el('h2','',unit));const svg=svgNode('svg',{viewBox:'0 0 360 270',role:'img','aria-label':`Balances in ${unit}`});
-    const legend=el('div','legend');series.forEach((s,i)=>{const n=el('span'),dot=el('i');dot.style.background=colors[i%colors.length];n.append(dot,document.createTextNode(s.name));legend.append(n);});
-    const readout=el('div','chart-readout','Touch the graph for exact balances.');
-    card.append(svg,legend,readout);cards.push(card);
-    const fullLo=timeOf(graphData.start),fullHi=timeOf(graphData.end),fullSpan=Math.max(1,fullHi-fullLo);
-    const lo=fullLo+zoom.lo*fullSpan,hi=fullLo+zoom.hi*fullSpan;
-    const all=series.flatMap(s=>s.points.map(p=>Number(p[1])));let ylo=Math.min(...all),yhi=Math.max(...all);
-    if(!Number.isFinite(ylo)||!Number.isFinite(yhi)){readout.textContent='These quantities exceed the display range.';continue;}
-    const pad=(yhi-ylo||Math.abs(yhi)||1)*.1;ylo-=pad;yhi+=pad;
-    const x=t=>fullLo===fullHi?202:60+((t-lo)/Math.max(1,hi-lo))*284,y=v=>226-(v-ylo)/(yhi-ylo)*204;
-    const clipId='clip-'+cards.length;const defs=svgNode('defs',{}),clip=svgNode('clipPath',{id:clipId});clip.append(svgNode('rect',{x:60,y:16,width:284,height:215}));defs.append(clip);svg.append(defs);
-    for(let i=0;i<5;i++){const v=ylo+(yhi-ylo)*i/4,yp=y(v);svg.append(svgNode('line',{x1:60,x2:344,y1:yp,y2:yp,stroke:'#e8ece5'}),svgNode('text',{x:53,y:yp+4,'text-anchor':'end',fill:'#68776f','font-size':10},new Intl.NumberFormat('en-US',{maximumSignificantDigits:4,notation:Math.abs(v)>99999?'compact':'standard'}).format(v)));}
-    series.forEach((s,i)=>{let d='';s.points.forEach((p,j)=>{const xp=x(timeOf(p[0])),yp=y(Number(p[1]));d+=j?`H${xp}V${yp}`:`M${xp},${yp}`;});svg.append(svgNode('path',{d,fill:'none',stroke:colors[i%colors.length],'stroke-width':2.5,'clip-path':`url(#${clipId})`}));});
-    if(fullLo===fullHi)series.forEach((s,i)=>svg.append(svgNode('circle',{cx:202,cy:y(Number(s.points.at(-1)[1])),r:4,fill:colors[i%colors.length]})));
-    for(const [t,anchor]of [[lo,'start'],[hi,'end']])svg.append(svgNode('text',{x:anchor==='start'?60:344,y:251,'text-anchor':anchor,fill:'#68776f','font-size':10},new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'})));
-    const cursor=svgNode('line',{x1:0,x2:0,y1:18,y2:228,stroke:'#9daaa1','stroke-dasharray':'3 3',visibility:'hidden'});svg.append(cursor);
-    const points=new Map();let gesture=null;
-    function inspect(clientX){const rect=svg.getBoundingClientRect(),vx=(clientX-rect.left)/rect.width*360;const t=lo+Math.max(0,Math.min(1,(vx-60)/284))*(hi-lo);cursor.setAttribute('x1',x(t));cursor.setAttribute('x2',x(t));cursor.setAttribute('visibility','visible');const nodes=[el('strong','',new Date(t).toLocaleString('en-US',{hour12:false})),el('br')];series.forEach((s,i)=>{let chosen=s.points[0];for(const p of s.points){if(timeOf(p[0])<=t)chosen=p;else break;}if(i)nodes.push(el('br'));nodes.push(document.createTextNode(`${s.name}: ${chosen[2]} ${unit}`));});readout.replaceChildren(...nodes);}
-    svg.onpointerdown=e=>{svg.setPointerCapture(e.pointerId);points.set(e.pointerId,e.clientX);inspect(e.clientX);gesture={initial:new Map(points),zoom:{...zoom}};};
-    svg.onpointermove=e=>{if(!points.has(e.pointerId)){if(e.pointerType==='mouse')inspect(e.clientX);return;}points.set(e.pointerId,e.clientX);inspect(e.clientX);};
-    svg.onpointerup=e=>{if(!gesture)return;const initial=[...gesture.initial.values()],current=[...points.values()],width=svg.getBoundingClientRect().width;let span=gesture.zoom.hi-gesture.zoom.lo,center=(gesture.zoom.hi+gesture.zoom.lo)/2;
-      if(initial.length===2&&current.length===2){const scale=Math.abs(current[1]-current[0])/Math.max(10,Math.abs(initial[1]-initial[0]));span=Math.min(1,Math.max(.02,span/scale));}
-      else if(initial.length===1&&current.length===1){const dx=current[0]-initial[0];if(Math.abs(dx)<12){points.delete(e.pointerId);gesture=null;return;}center-=dx/width*span;}
-      const low=Math.max(0,Math.min(1-span,center-span/2));zoom={lo:low,hi:low+span};points.clear();gesture=null;drawGraphs();
-    };
-    svg.onpointercancel=()=>{points.clear();gesture=null;};
-    svg.onwheel=e=>{e.preventDefault();const old=zoom.hi-zoom.lo,span=Math.min(1,Math.max(.02,old*(e.deltaY>0?1.2:1/1.2))),center=(zoom.hi+zoom.lo)/2;zoom.lo=Math.max(0,Math.min(1-span,center-span/2));zoom.hi=zoom.lo+span;drawGraphs();};
-  }$('charts').replaceChildren(...cards);
+  if(!graphData)return;
+  if(!graphChart){
+    graphChart=new window.FlowGraphs({container:$('charts'),onInteraction:active=>{
+      graphInteracting=active;
+      if(active)graphGeneration++;
+      else Promise.resolve().then(()=>{if(graphReload&&!graphInteracting){graphReload=false;loadGraph();}});
+    },onViewport:range=>{
+      graphReload=false;
+      graphDateGeneration++;graphDateDirty.clear();graphView={start:range.start,end:range.end,fit:false};
+      $('graph-start').value=range.start;$('graph-end').value=range.end;loadGraph();
+    }});
+    graphChart.setExpanded(graphExpanded);
+  }
+  graphChart.setData(graphData);
 }
 
 let peerCatalog=null, peerBusy=false, peerDeviceList='', peerDeviceEpoch=0;
@@ -616,9 +673,9 @@ async function pollSync(force=false){
 window.flowResume=()=>{syncPaused=false;scheduleSync(0);};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){nearbyStop();clearTimeout(syncTimer);}else{syncPaused=false;scheduleSync(0);}});
 
-window.flowBack=()=>{if(flowChoices.close())return true;for(const id of ['delete-file-confirm','map-detail','picker','anchor','editor'])if($(id).open){if(id==='editor')closeEditor();else if(id==='anchor')closeAnchor();else $(id).close();return true;}if(page!==(state?.dataset?'flows':'files')){navigate('flows');return true;}return false;};
+window.flowBack=()=>{if(graphExpanded){setGraphExpanded(false);return true;}if(flowChoices.close())return true;for(const id of ['delete-file-confirm','map-detail','picker','anchor','editor'])if($(id).open){if(id==='editor')closeEditor();else if(id==='anchor')closeAnchor();else $(id).close();return true;}if(page!==(state?.dataset?'flows':'files')){navigate('flows');return true;}return false;};
 window.flowPause=()=>{nearbyStop();syncPaused=true;clearTimeout(syncTimer);experimental.pause();const saves=[];if($('editor').open)saves.push(commitField());if($('anchor').open)saves.push(saveAnchor());Promise.all(saves).then(()=>pollSync(true)).catch(()=>{});};
-window.addEventListener('resize',()=>{if(page==='graphs'&&graphData)drawGraphs();});
+window.addEventListener('resize',()=>{if(page==='graphs')graphChart?.resize();});
 const experimental=new window.FlowExperimental({api,getState:()=>state,getFlows:matchingFlows,accept,notice,dateControl:bindDateInput,pickUnits:openPicker});
 async function init(){try{accept(await api('init'));accept(await api('view',{as_of:localNow()}));if(state.dataset)navigate('flows');scheduleSync(0);}catch(e){$('dataset').textContent='Could not open';notice(e.message,true);}}
 init();

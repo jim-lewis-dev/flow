@@ -19,6 +19,10 @@ CREATE TABLE unit_map_positions (
     y REAL NOT NULL,
     PRIMARY KEY(account_key, unit_set)
 );
+CREATE TABLE graph_starts (
+    account_set TEXT PRIMARY KEY,
+    start TEXT NOT NULL
+);
 CREATE TABLE account_balances (
     account_key TEXT NOT NULL REFERENCES accounts(account_key),
     units TEXT NOT NULL CHECK(typeof(units) = 'text' AND length(trim(units)) > 0),

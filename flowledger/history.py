@@ -17,6 +17,7 @@ import uuid
 _COLUMNS = {
     "accounts": ("account_key", "name"),
     "account_positions": ("account_key", "x", "y"),
+    "graph_starts": ("account_set", "start"),
     "unit_map_positions": ("account_key", "unit_set", "x", "y"),
     "account_balances": ("account_key", "units", "opening_amount", "opening_at"),
     "categories": ("category_key", "name"),

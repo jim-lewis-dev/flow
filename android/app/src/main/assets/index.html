@@ -8,6 +8,7 @@
   <title>flow</title>
   <link rel="stylesheet" href="style.css">
   <script src="experimental.js" defer></script>
+  <script src="graphs.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body class="file-picker">
@@ -32,11 +33,18 @@
     <div id="account-list"></div>
   </section>
   <section id="graphs" class="page" aria-label="Graphs">
-    <div class="section-heading"><h1>Graphs</h1><button id="graph-reset" class="text-button">Fit</button></div>
-    <div class="graph-controls"><button id="graph-select" class="outline">Accounts &amp; Units</button><select id="graph-basis" aria-label="Graph balance basis"><option>Confirmed</option><option>Including Pending</option><option selected>Including Planned</option></select></div>
-    <div class="two-col"><label class="field">From<div class="date-control"><input id="graph-start" autocomplete="off" placeholder="YYYY-MM-DD HH:MM:SS"><span class="calendar"><span aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v15H5zM5 10h14M8 3v4m8-4v4M8 13h1m3 0h1m3 0h1M8 16h1m3 0h1m3 0h1"></path></svg></span><input id="graph-start-calendar" type="date" tabindex="-1" aria-label="Choose graph start date"></span></div></label><label class="field">To<div class="date-control"><input id="graph-end" autocomplete="off" placeholder="YYYY-MM-DD HH:MM:SS"><span class="calendar"><span aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v15H5zM5 10h14M8 3v4m8-4v4M8 13h1m3 0h1m3 0h1M8 16h1m3 0h1m3 0h1"></path></svg></span><input id="graph-end-calendar" type="date" tabindex="-1" aria-label="Choose graph end date"></span></div></label></div>
-    <label class="graph-combined"><input id="graph-combined" type="checkbox">Show combined balances within each unit</label>
-    <p class="small muted">Touch for values | Pinch to zoom | Drag to pan</p>
+    <div class="section-heading"><h1>Graphs</h1><div class="graph-heading-actions"><button id="graph-reset" class="text-button">Fit</button><button id="graph-expand" class="text-button" aria-expanded="false">Expand</button></div></div>
+    <div class="graph-controls-panel">
+      <button id="graph-select" class="graph-selection" aria-label="Select accounts and units"><span class="small muted">Accounts</span><span id="graph-selected">Select accounts and units</span></button>
+      <div class="graph-fields">
+        <label class="field">From<div class="date-control"><input id="graph-start" autocomplete="off" placeholder="YYYY-MM-DD HH:MM:SS"><span class="calendar"><span aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v15H5zM5 10h14M8 3v4m8-4v4M8 13h1m3 0h1m3 0h1M8 16h1m3 0h1m3 0h1"></path></svg></span><input id="graph-start-calendar" type="date" tabindex="-1" aria-label="Choose graph start date"></span></div></label>
+        <label class="field graph-basis-field">Balance basis<select id="graph-basis"><option>Confirmed</option><option>Including Pending</option><option selected>Including Planned</option></select></label>
+        <label class="field">To<div class="date-control"><input id="graph-end" autocomplete="off" placeholder="Present"><span class="calendar"><span aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v15H5zM5 10h14M8 3v4m8-4v4M8 13h1m3 0h1m3 0h1M8 16h1m3 0h1m3 0h1"></path></svg></span><input id="graph-end-calendar" type="date" tabindex="-1" aria-label="Choose graph end date"></span></div></label>
+        <label class="graph-combined"><input id="graph-combined" type="checkbox"><span>Show combined balances per unit</span></label>
+      </div>
+      <p class="graph-help small muted">Touch for values | Pinch to zoom | Drag to pan</p>
+    </div>
+    <p id="graph-error" class="error" role="alert" hidden></p>
     <div id="charts"></div>
   </section>
   <section id="files" class="page active" aria-label="Files">

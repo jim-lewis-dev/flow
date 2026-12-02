@@ -17,7 +17,7 @@ import sqlite3
 import uuid
 
 from flowledger.core import (
-    APPLICATION_ID, SCHEMA_VERSION, Repository, STATUSES, decimal_sum, flow_sort_key,
+    APPLICATION_ID, SCHEMA_VERSION, Repository, STATUSES, decimal_sum, flow_sort_key, graph_account_key,
     ledger_balance_at, normalize_date, normalize_flow_date, parse_quantity, quantity_text,
 )
 from flowledger.flow_motion import flow_direction, grouped_events, pulse_radius, select_events, unit_colors
@@ -148,7 +148,7 @@ class MobileStore:
                 'datasets': sorted(p.name for p in self.root.glob('*.sqlite3') if not p.name.startswith('.')),
             'local_files': self.local_files(),
                 'flows': [], 'accounts': [], 'as_of': self.as_of, 'basis': self.basis,
-                'map_positions': {}, 'map_layouts': {},
+                'map_positions': {}, 'map_layouts': {}, 'graph_starts': {},
                 'vocabulary': {'accounts': [], 'units': [], 'categories': [],
                                'tags': [], 'names': [], 'statuses': list(STATUSES)},
                 'undo': '', 'redo': '',
@@ -214,6 +214,7 @@ class MobileStore:
             'flows': flows, 'accounts': accounts, 'as_of': self.as_of, 'basis': self.basis,
             'map_positions': repo.load_map_positions(),
             'map_layouts': repo.load_map_layouts(),
+            'graph_starts': repo.load_graph_starts(),
             'vocabulary': {
                 'accounts': names, 'units': repo.list_units(referenced_only=True),
                 'categories': repo.list_categories(referenced_only=True),
@@ -378,38 +379,93 @@ class MobileStore:
                 staged.unlink(missing_ok=True)
             incoming.unlink(missing_ok=True)
 
+    def _graph_accounts(self, args):
+        chosen = args.get('pairs', [])
+        if (not isinstance(chosen, list) or any(
+                not isinstance(pair, (list, tuple)) or len(pair) != 2
+                or any(not isinstance(value, str) or not value.strip() for value in pair)
+                for pair in chosen)):
+            raise ValueError('Choose accounts and units from the current file.')
+        pairs = {(name.strip().casefold(), units.strip()) for name, units in chosen}
+        accounts = [a for a in self.repo.list_accounts(referenced_only=True)
+                    if (a['name'].casefold(), a['units']) in pairs]
+        return accounts
+
+    def save_graph_start(self, args):
+        if args.get('current') != self.dataset:
+            raise ValueError('The current file changed. Select the graph again.')
+        accounts = self._graph_accounts(args)
+        if not accounts:
+            raise ValueError('Choose accounts for the graph.')
+        requested = {(name.strip().casefold(), units.strip()) for name, units in args.get('pairs', [])}
+        if requested != {(account['name'].casefold(), account['units']) for account in accounts}:
+            raise ValueError('The selected accounts changed. Select the graph again.')
+        try:
+            start = normalize_date(args.get('start'))
+        except ValueError as error:
+            raise ValueError('From: ' + str(error)) from error
+        self.history.perform('Change graph starting date', lambda: self.repo.save_graph_start(
+            [a['name'] for a in accounts], start))
+        return {'saved_start': start, 'state': self.state()}
+
     def graph(self, args):
+        from .revisions import read_snapshot
+        with read_snapshot(self.repo):
+            return self._graph_snapshot(args)
+
+    def _graph_snapshot(self, args):
         basis = args.get('basis', self.basis)
         if basis not in BASES:
             raise ValueError('Choose a balance basis.')
-        pairs = {tuple(p) for p in args.get('pairs', [])}
-        accounts = [a for a in self.repo.list_accounts(referenced_only=True)
-                    if (a['name'], a['units']) in pairs]
-        flows = self.repo.list_flows()
-        missing = [f"{a['name']} / {a['units']}" for a in accounts if a['opening_amount'] is None]
+        accounts = self._graph_accounts(args)
+        if not accounts:
+            return {'series': [], 'start': '', 'end': '', 'saved_start': None,
+                    'default_start': '', 'account_set': ''}
+        missing = [f"{a['name']} ({a['units']})" for a in accounts if a['opening_amount'] is None]
         if missing:
             raise ValueError('Set a starting balance for ' + ', '.join(missing) + '.')
-        if not accounts:
-            return {'series': [], 'start': '', 'end': ''}
+        pairs = {(a['name'], a['units']) for a in accounts}
+        flows = self.repo.list_flows()
         relevant = [f for f in flows if f['status'] in BASES[basis] and
                     ((f['from_account'], f['units']) in pairs or (f['to_account'], f['units']) in pairs)]
-        dates = [normalize_date(f['date']) for f in relevant]
-        dates += [normalize_date(a['opening_at']) for a in accounts]
-        start = normalize_date(args.get('start') or min(dates))
-        end = normalize_date(args.get('end') or max(dates))
-        if args.get('end') and normalize_flow_date(args['end']) == end[:10]:
-            end = end[:10] + ' 23:59:59'
+        # Starting balances determine the values, not the displayed date range.
+        dates = ([normalize_date(f['date']) for f in relevant] or
+                 [normalize_date(a['opening_at']) for a in accounts])
+        names = [a['name'] for a in accounts]
+        saved_start = self.repo.graph_start(names)
+        default_start = min(dates)
+        present = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        if args.get('fit'):
+            start, end = min(dates), max(dates)
+        else:
+            end_text = args.get('end')
+            if not end_text or (isinstance(end_text, str) and end_text.strip().casefold() == 'present'):
+                end = present
+            else:
+                try:
+                    end = normalize_date(end_text)
+                    if normalize_flow_date(end_text) == end[:10]:
+                        end = end[:10] + ' 23:59:59'
+                except ValueError as error:
+                    raise ValueError('To: ' + str(error)) from error
+            try:
+                start = normalize_date(args.get('start') or saved_start or min(default_start, end))
+            except ValueError as error:
+                raise ValueError('From: ' + str(error)) from error
+        if start > end:
+            raise ValueError('From must be on or before To.')
         series = list(graph_timeline(accounts, flows, start, end, BASES[basis]).items())
         if args.get('combined', False):
             combined = graph_timeline(accounts, flows, start, end, BASES[basis], combined=True)
             series.extend((('Combined: ' + ' + '.join(a['name'] for a in accounts if a['units'] == units), units), points)
                           for (_, units), points in combined.items())
         return {
-            'start': start, 'end': end,
-            'series': [{'name': name, 'units': units,
+            'start': start, 'end': end, 'saved_start': saved_start,
+            'default_start': default_start, 'account_set': graph_account_key(names),
+            'series': [{'name': name, 'units': units, 'combined': index >= len(accounts),
                         'points': [[date, quantity_text(value), format_display(value, units)]
                                    for date, value in points]}
-                       for (name, units), points in series],
+                       for index, ((name, units), points) in enumerate(series)],
         }
 
     def _experimental_selection(self, args):
@@ -684,6 +740,8 @@ class MobileStore:
             self.history.redo()
         elif action == 'graph':
             return self.graph(args)
+        elif action == 'save_graph_start':
+            return self.save_graph_start(args)
         elif action == 'experimental':
             return self.experimental(args)
         elif action == 'experimental_details':

@@ -55,10 +55,6 @@ run(source.match(/function bind\(id,event,fn\).*\n/)[0]);
 run(source.slice(source.indexOf('function hint('), source.indexOf('\nfunction render(')));
 run(source.slice(source.indexOf('function formData('), source.indexOf('\nfunction openPicker(')));
 run(source.match(/function resetView\(\).*\n/)[0]);
-const graphStart = source.indexOf("bind('graph-basis'");
-const graphEnd = source.indexOf('\nlet peerCatalog=');
-assert(graphStart >= 0 && graphEnd > graphStart, 'Graph handler boundaries must exist');
-run(source.slice(graphStart, graphEnd));
 const node = id => document.getElementById(id);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -118,28 +114,6 @@ async function main() {
     assert.equal(run('fileLabel(filename)'), label);
   }
 
-  run("state={dataset:'camp.sqlite3',accounts:[{name:'Battery',units:'Wh',opening_amount:'100'},{name:'Laptop',units:'Wh',opening_amount:'20'}]};graphPairs=[['Battery','Wh'],['Laptop','Wh']];graphInitialized=true");
-  node('graph-combined').checked = false;
-  await run('loadGraph()');
-  assert.equal(calls.at(-1).args.combined, false);
-  assert.equal(document.querySelectorAll('.chart svg path').length, 2);
-  node('graph-combined').checked = true;
-  node('graph-combined').dispatchEvent(new Event('change'));
-  await tick();
-  assert.equal(calls.at(-1).args.combined, true);
-  assert.equal(document.querySelectorAll('.chart svg path').length, 3);
-  assert.deepEqual(Array.from(document.querySelectorAll('.legend span'), n => n.textContent),
-    ['Battery', 'Laptop', 'Combined: Battery + Laptop']);
-  node('graph-reset').dispatchEvent(new Event('click'));
-  await tick();
-  assert.equal(calls.at(-1).args.combined, true, 'Fit preserves the checkbox');
-  node('graph-combined').checked = false;
-  node('graph-combined').dispatchEvent(new Event('change'));
-  await tick();
-  assert.equal(document.querySelectorAll('.chart svg path').length, 2);
-  node('graph-combined').checked = true;
-  run('resetView()');
-  assert.equal(node('graph-combined').checked, false, 'A new file starts unchecked');
-  console.log('New-flow time, draft preservation, duplicate footer feedback, file labels and additive graph controls passed.');
+  console.log('New-flow time, draft preservation, duplicate footer feedback, file labels passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
