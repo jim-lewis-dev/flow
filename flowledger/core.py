@@ -246,6 +246,8 @@ class Repository:
             if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_meta'").fetchone():
                 from .sync import SyncState
                 SyncState(self)
+                from .peer_store import upgrade_history
+                upgrade_history(self)
         except Exception:
             self.conn.close()
             raise

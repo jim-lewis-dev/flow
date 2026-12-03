@@ -203,14 +203,15 @@ class AccountFilterTests(IsolatedGuiTestCase):
         from tkinter import ttk
         primary = self.app.search_entry.master
         dates = next(widget for widget in primary.winfo_children()
-                     if isinstance(widget, ttk.Button) and widget.cget("text") == "Dates...")
+                     if isinstance(widget, ttk.Button) and widget.cget("text") == "Dates")
+        search_widths = []
         for width, height in ((1920, 1200), (1920, 1080), (1280, 800), (1120, 700)):
             with self.subTest(width=width, height=height):
                 self.app.geometry(f"{width}x{height}+0+0")
                 self.pump()
                 search = self.app.search_entry
                 self.assertGreaterEqual(search.winfo_width(), 100)
-                self.assertLessEqual(search.winfo_width(), 240)
+                search_widths.append(search.winfo_width())
                 controls = [search, *(choice.button for choice in self.app.ledger_filters.values()),
                             dates, self.app.reset_filters_button]
                 right = primary.winfo_rootx() + primary.winfo_width()
@@ -220,4 +221,9 @@ class AccountFilterTests(IsolatedGuiTestCase):
                     baseline = controls[1].winfo_rooty() + controls[1].winfo_height() / 2
                     self.assertLessEqual(abs(center - baseline), 1)
                     self.assertLessEqual(widget.winfo_rootx() + widget.winfo_width(), right)
+                button_height = self.app.reset_filters_button.winfo_height()
+                self.assertTrue(all(widget.winfo_height() == button_height for widget in controls[1:]))
+                self.assertLessEqual(abs(self.app.reset_filters_button.winfo_rootx() +
+                                         self.app.reset_filters_button.winfo_width() - right), 1)
                 self.assertEqual(self.app.ledger.xview(), (0.0, 1.0))
+        self.assertGreater(search_widths[0], search_widths[-1])

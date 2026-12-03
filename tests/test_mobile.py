@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 from pathlib import Path
 
@@ -84,10 +85,13 @@ class MobileTests(unittest.TestCase):
 
     def test_copy_edit_delete_undo_and_reopen(self):
         original = self.add()
-        copy = self.store.dispatch('copy_flow', {'flow_id':original['flow_id']})['record']
+        with patch('mobile.bridge.datetime') as clock:
+            clock.now.return_value = datetime(2026, 12, 3, 12, 34, 56)
+            copy = self.store.dispatch('copy_flow', {'flow_id':original['flow_id']})['record']
+        self.assertEqual(copy['date'], '2026-12-03 12:34:56')
         self.assertNotEqual(copy['flow_id'], original['flow_id'])
-        self.assertEqual({k:v for k,v in copy.items() if k!='flow_id'},
-                         {k:v for k,v in original.items() if k!='flow_id'})
+        self.assertEqual({k:v for k,v in copy.items() if k not in ('flow_id', 'date')},
+                         {k:v for k,v in original.items() if k not in ('flow_id', 'date')})
         copy['notes'] = 'changed\nnotes'
         self.store.dispatch('update_flow', {'flow':copy})
         self.assertEqual(self.store.repo.get_flow(original['flow_id'])['notes'], 'one\ntwo')
@@ -99,6 +103,27 @@ class MobileTests(unittest.TestCase):
         self.store.open('flow')
         self.assertEqual(len(self.store.repo.list_flows()), 1)
         self.assertFalse(self.store.history.can_undo)
+
+    def test_account_time_follows_now_until_session_override_and_blank_resumes(self):
+        self.add(date='2026-12-03 12:00:00', amount='3')
+        self.store.dispatch('save_anchor', dict(name='Battery', units='Wh',
+            opening_at='2026-12-03 00:00:00', opening_amount='10'))
+        with patch('mobile.bridge.datetime') as clock:
+            clock.now.return_value = datetime(2026, 12, 3, 11, 59, 59)
+            before = self.store.state()
+            self.assertEqual(before['as_of'], '2026-12-03 11:59:59')
+            self.assertEqual(next(a for a in before['accounts'] if a['name'] == 'Battery')['balance'], '10')
+            clock.now.return_value = datetime(2026, 12, 3, 12, 0, 1)
+            after = self.store.dispatch('view', {})['state']
+            self.assertEqual(after['as_of'], '2026-12-03 12:00:01')
+            self.assertEqual(next(a for a in after['accounts'] if a['name'] == 'Battery')['balance'], '7')
+            self.store.dispatch('view', {'as_of': '2026-12-03 11:59:59'})
+            clock.now.return_value = datetime(2026, 12, 3, 15, 0, 0)
+            pinned = self.store.dispatch('view', {'basis': 'Confirmed'})['state']
+            self.assertEqual(pinned['as_of'], '2026-12-03 11:59:59')
+            resumed = self.store.dispatch('view', {'as_of': ''})['state']
+            self.assertEqual(resumed['as_of'], '2026-12-03 15:00:00')
+            self.assertIsNone(self.store.as_of)
 
     def test_current_vocabulary_and_same_account_units(self):
         flow = self.add(from_account='Mistake', to_account='Tank', units='L', amount='-.25')

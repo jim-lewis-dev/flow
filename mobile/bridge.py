@@ -69,7 +69,7 @@ class MobileStore:
         self.repo = None
         self.history = None
         self.dataset = self.dataset_name = None
-        self.as_of = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        self.as_of = None
         self.basis = 'Including Pending'
 
     def close(self):
@@ -147,7 +147,7 @@ class MobileStore:
                 'dataset': '', 'dataset_name': '',
                 'datasets': sorted(p.name for p in self.root.glob('*.sqlite3') if not p.name.startswith('.')),
             'local_files': self.local_files(),
-                'flows': [], 'accounts': [], 'as_of': self.as_of, 'basis': self.basis,
+                'flows': [], 'accounts': [], 'as_of': self.balance_time(), 'basis': self.basis,
                 'map_positions': {}, 'map_layouts': {}, 'graph_starts': {},
                 'vocabulary': {'accounts': [], 'units': [], 'categories': [],
                                'tags': [], 'names': [], 'statuses': list(STATUSES)},
@@ -193,13 +193,17 @@ class MobileStore:
         with read_snapshot(repo):
             return self._snapshot_for(repo, history, identity, display_name)
 
+    def balance_time(self):
+        return self.as_of or datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
     def _snapshot_for(self, repo, history, identity, display_name):
+        as_of = self.balance_time()
         flows = sorted(repo.list_flows(), key=flow_sort_key)
         flows.sort(key=lambda f: normalize_date(f['date']), reverse=True)
         accounts = repo.list_accounts(referenced_only=True)
         for account in accounts:
             for key, statuses in [('confirmed', BASES['Confirmed']), ('balance', BASES[self.basis])]:
-                value = ledger_balance_at(account, flows, self.as_of, statuses)
+                value = ledger_balance_at(account, flows, as_of, statuses)
                 account[key] = None if value is None else quantity_text(value)
                 account[key + '_display'] = 'Unknown' if value is None else format_display(value, account['units'])
         for flow in flows:
@@ -211,7 +215,7 @@ class MobileStore:
             'dataset': identity, 'dataset_name': display_name,
             'datasets': sorted(p.name for p in self.root.glob('*.sqlite3') if not p.name.startswith('.')),
             'local_files': self.local_files(),
-            'flows': flows, 'accounts': accounts, 'as_of': self.as_of, 'basis': self.basis,
+            'flows': flows, 'accounts': accounts, 'as_of': as_of, 'basis': self.basis,
             'map_positions': repo.load_map_positions(),
             'map_layouts': repo.load_map_layouts(),
             'graph_starts': repo.load_graph_starts(),
@@ -432,7 +436,8 @@ class MobileStore:
         dates = ([normalize_date(f['date']) for f in relevant] or
                  [normalize_date(a['opening_at']) for a in accounts])
         names = [a['name'] for a in accounts]
-        saved_start = self.repo.graph_start(names)
+        # The phone stores its own explicit view per account/unit selection.
+        saved_start = None
         default_start = min(dates)
         present = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         if args.get('fit'):
@@ -718,6 +723,7 @@ class MobileStore:
             if old is None:
                 raise ValueError('This flow no longer exists.')
             old.pop('flow_id')
+            old['date'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             record = self.history.perform('Copy flow', lambda: self.repo.save_flow(old))
             return {'state': self.state(), 'record': record}
         elif action == 'delete_flow':
@@ -729,7 +735,8 @@ class MobileStore:
         elif action == 'save_anchor':
             self.history.perform('Edit starting balance', lambda: self._write_anchor(args))
         elif action == 'view':
-            when = normalize_date(args.get('as_of', self.as_of))
+            value = args.get('as_of', self.as_of)
+            when = normalize_date(value) if value and value.strip() else None
             basis = args.get('basis', self.basis)
             if basis not in BASES:
                 raise ValueError('Choose a balance basis.')

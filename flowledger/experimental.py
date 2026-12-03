@@ -22,6 +22,7 @@ from .core import (decimal_sum, format_quantity, ledger_balance_at,
 from .flow_motion import flow_direction, grouped_events, pulse_radius, select_events, unit_colors
 from .graphing import normalize_graph_date
 from .table_selection import enable_multi_selection
+from .view_preferences import ViewPreferences
 
 
 BG = "#f2f5f2"
@@ -36,7 +37,7 @@ BASIS = {
     "Including Pending": ("Complete", "Pending"),
     "Including Planned": ("Complete", "Pending", "Planned"),
 }
-MAX_SPEED = 5
+MAX_SPEED = 10
 MAX_CANVAS_COORDINATE = 2 ** 28
 MAP_HINT = ("Drag nodes | Drag background or scroll to pan | Ctrl-scroll to zoom"
             " | Double-click background to fit | Click pulses to edit")
@@ -65,8 +66,8 @@ class ExperimentalView(ttk.Frame):
         self._initialized_units = False
         self._restore_units: list[str] | None = None
         self.basis_var = tk.StringVar(self, "Confirmed")
-        # Integer playback rates: zero pauses; one is the original 1 s/step.
-        self.speed_var = tk.IntVar(self, 1)
+        # Signed rates move through the same timeline in either direction.
+        self.speed_var = tk.DoubleVar(self, 1)
         self.speed_label_var = tk.StringVar(self, "1x")
         self.progress_var = tk.StringVar(self, "No flows selected")
         self.message_var = tk.StringVar(self, "")
@@ -112,6 +113,21 @@ class ExperimentalView(ttk.Frame):
         self._setting_dates = False
         self._date_after_id: str | None = None
         self._date_before: dict | None = None
+        self._preferences = ViewPreferences(repo.path)
+        self._view_loading = False
+        self._restoring_preference = False
+        last_units = self._preferences.load("experimental", "last")
+        self._pending_preference = None
+        if isinstance(last_units, list):
+            self._restore_units = last_units
+            self._initialized_units = True
+            self._pending_preference = self._preferences.load("experimental", ViewPreferences.selection(last_units))
+            if isinstance(self._pending_preference, dict):
+                self.from_var.set(self._pending_preference.get("from", ""))
+                self.through_var.set(self._pending_preference.get("through", ""))
+                self.basis_var.set(self._pending_preference.get("basis", "Confirmed"))
+                self.speed_var.set(max(-MAX_SPEED, min(MAX_SPEED, float(self._pending_preference.get("speed", 1)))))
+                self._initialized_dates = True
         self._build()
         for variable in (self.from_var, self.through_var):
             variable.trace_add("write", self._date_changed)
@@ -142,7 +158,7 @@ class ExperimentalView(ttk.Frame):
         unit_frame = ttk.Frame(controls, style="Card.TFrame")
         unit_frame.grid(row=2, column=2, sticky="ew", padx=(0, 12))
         self.units_list = tk.Listbox(unit_frame, selectmode="extended", exportselection=False,
-                                     height=3, width=14, bg="#f8faf7", fg=INK,
+                                     height=6, width=18, bg="#f8faf7", fg=INK,
                                      selectbackground="#d6eade", selectforeground=INK,
                                      relief="flat", highlightthickness=1,
                                      highlightbackground=LINE, font=(FONT, 10), activestyle="none")
@@ -154,10 +170,10 @@ class ExperimentalView(ttk.Frame):
         self.basis_combo = ttk.Combobox(controls, textvariable=self.basis_var,
                                         values=tuple(BASIS), state="readonly", width=19)
         self.basis_combo.grid(row=2, column=3, sticky="ew", padx=(0, 12))
-        self.speed_scale = tk.Scale(controls, from_=0, to=MAX_SPEED, resolution=1,
+        self.speed_scale = tk.Scale(controls, from_=-MAX_SPEED, to=MAX_SPEED, resolution=-1, digits=3,
                                     orient="horizontal", variable=self.speed_var,
                                     command=self._speed_changed, showvalue=False,
-                                    tickinterval=1, sliderlength=17,
+                                    tickinterval=5, sliderlength=17,
                                     bg=CARD, fg=INK, troughcolor=LINE,
                                     activebackground=TEAL, bd=0,
                                     highlightthickness=0, length=130)
@@ -266,6 +282,7 @@ class ExperimentalView(ttk.Frame):
             "from": self.from_var.get(), "through": self.through_var.get(),
             "units": self.selected_units(), "basis": self.basis_var.get(),
             "speed": self.speed_var.get(), "index": self._index,
+            "progress": self._progress,
             "positions": {name: [x, y] for name, (x, y) in self._positions.items()},
             "zoom": self._zoom,
             "viewport": [self.canvas.canvasx(0) / self._zoom,
@@ -289,13 +306,14 @@ class ExperimentalView(ttk.Frame):
         current = self.get_state()
         camera_only = all(current[key] == state.get(key, current[key]) for key in
                           ("from", "through", "units", "basis", "speed", "positions"))
-        if camera_only:
+        if camera_only and not self._restoring_preference:
             # Playback can advance between a wheel gesture and Undo. Restoring
             # the camera must leave that live timestamp and pulse position alone.
             self.hide_hover()
             self._zoom = self._safe_zoom(float(state.get("zoom", 1)))
             self._draw_scene(viewport=state.get("viewport", (0, 0)))
             self._history_state = self.get_state()
+            self._remember_view()
             return
         self.pause()
         self._setting_dates = True
@@ -307,8 +325,8 @@ class ExperimentalView(ttk.Frame):
         self._restore_units = list(state.get("units", []))
         self._initialized_units = True
         self.basis_var.set(state.get("basis", "Confirmed"))
-        self.speed_var.set(max(0, min(MAX_SPEED, int(state.get("speed", 1)))))
-        self.speed_label_var.set(f"{self.speed_var.get()}x")
+        self.speed_var.set(max(-MAX_SPEED, min(MAX_SPEED, float(state.get("speed", 1)))))
+        self.speed_label_var.set(f"{self.speed_var.get():g}x")
         same_layout = tuple(sorted(set(self._restore_units))) == self._layout_units
         if same_layout and "positions" in state:
             self._positions = {name: (float(pos[0]), float(pos[1]))
@@ -318,13 +336,17 @@ class ExperimentalView(ttk.Frame):
         self._load_data(reset_index=True)
         self._zoom = self._safe_zoom(float(state.get("zoom", 1)))
         self._index = min(max(-1, int(state.get("index", -1))), len(self._groups) - 1)
-        self._progress = 0.55 if self._index >= 0 else 0.0
-        self._stepped = self._index >= 0
+        if self._restoring_preference and state.get("cursor_date"):
+            self._index = max((i for i, (stamp, _) in enumerate(self._groups)
+                               if stamp <= state["cursor_date"]), default=-1)
+        self._progress = min(1.0, max(0.0, float(state.get("progress", 0.55)))) if self._index >= 0 else 0.0
+        self._stepped = False
         self._draw_scene(viewport=state.get("viewport", (0, 0)))
         self._update_progress()
         if same_layout and current["positions"] != self.get_state()["positions"]:
             self._save_positions()
         self._history_state = self.get_state()
+        self._remember_view()
 
     def reload_positions(self) -> None:
         """Use the restored database's layout without carrying over this file's map."""
@@ -409,9 +431,31 @@ class ExperimentalView(ttk.Frame):
                                  else dict(self._positions))
         return True
 
+    def _remember_view(self, state=None):
+        if self._view_loading or self._restoring_preference or self._pending_preference is not None or not self._initialized_dates:
+            return
+        state = dict(state or self.get_state())
+        state.pop("positions", None)
+        state["cursor_date"] = (self._groups[state["index"]][0]
+                                if 0 <= state["index"] < len(self._groups) else None)
+        units = state["units"]
+        try:
+            self._preferences.save("experimental", ViewPreferences.selection(units), state)
+            self._preferences.save("experimental", "last", units)
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            self.message_var.set(f"Could not remember flow map view: {exc}")
+
+    def _restore_view(self, state):
+        self._restoring_preference = True
+        try:
+            self.put_state(state)
+        finally:
+            self._restoring_preference = False
+
     def _notify(self, before: dict | None, label: str) -> None:
         after = self.get_state()
         self._history_state = after
+        self._remember_view(after)
         if before is not None and before != after and self.on_view_change is not None:
             self.on_view_change(before, label)
 
@@ -422,6 +466,9 @@ class ExperimentalView(ttk.Frame):
             self.update()
         self.pause()
         self._load_data(reset_index=False)
+        if self._pending_preference is not None:
+            saved, self._pending_preference = self._pending_preference, None
+            self._restore_view(saved)
         if self._saved_positions and not self._sync_enabled():
             names = {account["name"] for account in self.repo.list_accounts()}
             # Undo can remove an account and cascade its stored position. Redo
@@ -466,12 +513,13 @@ class ExperimentalView(ttk.Frame):
     def _speed_changed(self, value=None) -> None:
         """Apply the slider immediately; record one undo action on release."""
         speed = self.speed_var.get()
-        self.speed_label_var.set(f"{speed}x")
+        self.speed_label_var.set(f"{speed:g}x")
         if speed == 0:
             self.pause()
         elif self._playing:
-            # Preserve the pulse's position when the rate changes mid-flight.
-            self._started_at = time.monotonic() - self._progress * self._duration() / 1000
+            # Preserve the pulse's position even when direction changes.
+            elapsed = self._progress if speed > 0 else 1 - self._progress
+            self._started_at = time.monotonic() - elapsed * self._duration() / 1000
         self._update_progress()
 
     def _speed_change_finished(self, event=None) -> None:
@@ -485,7 +533,16 @@ class ExperimentalView(ttk.Frame):
 
     def _units_changed(self, event=None) -> None:
         if self._history_state is None or self.selected_units() != self._history_state["units"]:
-            self._control_changed("Choose units")
+            before = self._history_state
+            if before is not None:
+                self._remember_view(before)
+            selected = self.selected_units()
+            saved = self._preferences.load("experimental", ViewPreferences.selection(selected))
+            if isinstance(saved, dict):
+                self._restore_view(dict(saved, units=selected))
+                self._notify(before, "Choose units")
+            else:
+                self._control_changed("Choose units")
 
     def _refresh_units(self, visible: list[dict]) -> None:
         units = sorted({flow["units"] for flow in visible})
@@ -506,6 +563,13 @@ class ExperimentalView(ttk.Frame):
                     self.units_list.selection_set(index)
 
     def _load_data(self, *, reset_index: bool) -> bool:
+        self._view_loading = True
+        try:
+            return self._read_data(reset_index=reset_index)
+        finally:
+            self._view_loading = False
+
+    def _read_data(self, *, reset_index: bool) -> bool:
         visible = [dict(flow) for flow in self.get_flows()]
         if not self._initialized_dates:
             days = sorted(flow["date"][:10] for flow in visible)
@@ -532,6 +596,8 @@ class ExperimentalView(ttk.Frame):
                 raise ValueError("From must be on or before Through.")
             if self.basis_var.get() not in BASIS:
                 raise ValueError("Choose a status basis.")
+            previous_progress = self._progress
+            previous_stepped = self._stepped
             previous_at = (self._groups[self._index][0]
                            if not reset_index and 0 <= self._index < len(self._groups) else None)
             chosen = select_events(visible, start, end, self.selected_units(),
@@ -570,8 +636,8 @@ class ExperimentalView(ttk.Frame):
         self._invalid_message = ""
         self._index = (next((i for i, (at, _) in enumerate(groups) if at == previous_at), -1)
                        if not reset_index else -1)
-        self._progress = 0.55 if self._index >= 0 else 0.0
-        self._stepped = self._index >= 0
+        self._progress = previous_progress if self._index >= 0 else 0.0
+        self._stepped = previous_stepped if self._index >= 0 else False
         self.message_var.set("")
         self.message_label.grid_remove()
         self._draw_scene()
@@ -844,7 +910,7 @@ class ExperimentalView(ttk.Frame):
                                       tags=("moving_flow",))
             self._pulse_items[oval] = flow
             if len(flows) <= 8:
-                label = canvas.create_text(x, y - radius - 10,
+                label = canvas.create_text(x, y - radius - 4 / self._zoom, anchor="s",
                                            text=f"{format_quantity(flow['amount'])} {flow['units']}",
                                            fill=INK, font=self._canvas_font(9, bold=True),
                                            tags=("moving_flow",))
@@ -932,7 +998,7 @@ class ExperimentalView(ttk.Frame):
 
     def _duration(self) -> float:
         speed = self.speed_var.get()
-        return 1000 / speed if speed else float("inf")
+        return 1000 / abs(speed) if speed else float("inf")
 
     def toggle_play(self) -> None:
         if self._playing:
@@ -940,14 +1006,19 @@ class ExperimentalView(ttk.Frame):
             return
         if not self._groups or self.speed_var.get() == 0:
             return
-        if self._index < 0 or (self._index == len(self._groups) - 1 and self._progress >= 1):
-            self._index = 0
-            self._progress = 0
+        forward = self.speed_var.get() > 0
+        if self._index < 0 or (forward and self._index == len(self._groups) - 1 and self._progress >= 1):
+            self._index = 0 if forward else len(self._groups) - 1
+            self._progress = 0 if forward else 1
+        elif not forward and self._index == 0 and self._progress <= 0:
+            self._index = len(self._groups) - 1
+            self._progress = 1
         elif self._stepped:
-            self._progress = 0
+            self._progress = 0 if forward else 1
         self._stepped = False
         self._playing = True
-        self._started_at = time.monotonic() - self._progress * self._duration() / 1000
+        elapsed = self._progress if forward else 1 - self._progress
+        self._started_at = time.monotonic() - elapsed * self._duration() / 1000
         self._fill_details()
         self._update_progress()
         self._tick()
@@ -956,14 +1027,16 @@ class ExperimentalView(ttk.Frame):
         self._after_id = None
         if not self._playing or not self.winfo_exists():
             return
-        self._progress = min(1.0, (time.monotonic() - self._started_at) * 1000 / self._duration())
+        forward = self.speed_var.get() > 0
+        elapsed = min(1.0, (time.monotonic() - self._started_at) * 1000 / self._duration())
+        self._progress = elapsed if forward else 1 - elapsed
         self._render_pulses()
-        if self._progress >= 1:
-            if self._index == len(self._groups) - 1:
+        if elapsed >= 1:
+            if (forward and self._index == len(self._groups) - 1) or (not forward and self._index == 0):
                 self.pause()
                 return
-            self._index += 1
-            self._progress = 0.0
+            self._index += 1 if forward else -1
+            self._progress = 0.0 if forward else 1.0
             self._started_at = time.monotonic()
             self._fill_details()
             self._update_progress()
@@ -979,6 +1052,7 @@ class ExperimentalView(ttk.Frame):
             self._after_id = None
         self._update_progress()
         self._history_state = self.get_state()
+        self._remember_view()
 
     def close(self) -> None:
         if self._drag_name is not None:

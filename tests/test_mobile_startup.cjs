@@ -32,7 +32,7 @@ let current = {
 const calls = [];
 const window = {
   scrollTo() {}, addEventListener() {},
-  FlowExperimental: class {changed() {} reset() {} setActive() {} pause() {}},
+  FlowExperimental: class {changed() {} reset() {} setActive() {} pause() {} flushPreferences() {}},
   FlowNative: {request(id, payload) {
     const {action, args} = JSON.parse(payload);
     calls.push({action, args});

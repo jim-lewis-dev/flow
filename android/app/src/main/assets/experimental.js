@@ -33,6 +33,13 @@ window.FlowExperimental = class {
     this.gesture = null;
     this.paths = new Map();
     this.frame = null;
+    this.expanded = false;
+    this.preferencesDataset = null;
+    this.preferencesPromise = null;
+    this.preferenceTimer = null;
+    this.pendingPreference = null;
+    this.preferenceWrites = Promise.resolve();
+    this.pendingView = null;
     this.bind();
   }
 
@@ -44,7 +51,8 @@ window.FlowExperimental = class {
       this.dateEdited = !!(this.$('map-start').value || this.$('map-end').value);
       return this.load(true);
     }, message => this.message(message, true));
-    on('map-fit', 'click', () => { this.fit(); this.draw(); });
+    on('map-fit', 'click', () => { this.fit(); this.draw(); this.remember(); });
+    on('map-expand', 'click', () => this.setExpanded(!this.expanded));
     on('map-first', 'click', () => this.seek(-1));
     on('map-previous', 'click', () => this.seek(Math.max(-1, this.index - 1)));
     on('map-next', 'click', () => this.seek(Math.min(this.groups().length - 1, this.index + 1)));
@@ -52,9 +60,10 @@ window.FlowExperimental = class {
     on('map-play', 'click', () => this.playing ? this.pause() : this.play());
     on('map-speed', 'input', () => {
       this.speed = Number(this.$('map-speed').value);
-      this.$('map-speed-label').textContent = this.speed + 'x';
+      this.$('map-speed-label').textContent = Number(this.speed.toFixed(2)) + 'x';
       if (!this.speed) this.pause();
       this.controls();
+      this.remember();
     });
     on('map-detail-close', 'click', () => this.$('map-detail').close());
     this.svg.addEventListener('pointerdown', event => this.pointerDown(event));
@@ -69,6 +78,7 @@ window.FlowExperimental = class {
       const p = this.point(event);
       this.zoomAt(p, this.camera.scale * Math.exp(-event.deltaY * .002));
       this.draw();
+      this.remember();
     }, {passive:false});
     this.svg.addEventListener('keydown', event => {
       if (event.key === ' ' && event.target === this.svg) {
@@ -114,7 +124,13 @@ window.FlowExperimental = class {
   }
 
   reset() {
-    this.pause();
+    this.pause(false);
+    this.setExpanded(false);
+    clearTimeout(this.preferenceTimer);
+    this.pendingPreference = null;
+    this.preferencesDataset = null;
+    this.preferencesPromise = null;
+    this.pendingView = null;
     this.generation++;
     this.detailGeneration++;
     this.data = null;
@@ -131,6 +147,9 @@ window.FlowExperimental = class {
     this.selectedUnits = null;
     this.renderUnits();
     this.$('map-basis').value = 'Confirmed';
+    this.speed = 1;
+    this.$('map-speed').value = '1';
+    this.$('map-speed-label').textContent = '1x';
     if (this.$('map-detail').open) this.$('map-detail').close();
     this.draw();
   }
@@ -138,7 +157,7 @@ window.FlowExperimental = class {
   setActive(active) {
     this.active = active;
     if (active) this.load();
-    else this.pause();
+    else { this.pause(); this.setExpanded(false); }
   }
 
   changed() {
@@ -153,12 +172,18 @@ window.FlowExperimental = class {
     const dataset = this.getState()?.dataset;
     const available = this.availableUnits();
     const selected = new Set(this.selectedUnits || this.data?.units || []);
-    this.pickUnits('Units', available, selected, () => {
+    this.pickUnits('Units', available, selected, async () => {
+      if (dataset !== this.getState()?.dataset) return;
+      this.remember();
+      await this.flushPreferences();
       if (dataset !== this.getState()?.dataset) return;
       const current = new Set(this.availableUnits());
       this.selectedUnits = new Set([...selected].filter(unit => current.has(unit)));
       this.renderUnits();
-      this.load(true);
+      try {
+        await this.restoreView([...this.selectedUnits], dataset);
+        if (dataset === this.getState()?.dataset) this.load(true);
+      } catch (error) { this.notice('Could not restore map view: ' + error.message, true); }
     });
   }
 
@@ -179,6 +204,78 @@ window.FlowExperimental = class {
     legend.hidden = !units.length;
   }
 
+  unitKey(units) { return JSON.stringify([...new Set(units)].sort()); }
+
+  async preparePreferences() {
+    const dataset = this.getState()?.dataset;
+    if (this.preferencesDataset === dataset) return this.preferencesPromise;
+    this.preferencesDataset = dataset;
+    this.preferencesPromise = (async () => {
+      try {
+        const result = await this.api('view_preferences', {current:dataset, section:'experimental', key:'last'});
+        if (dataset !== this.getState()?.dataset || this.preferencesDataset !== dataset) return;
+        if (Array.isArray(result.value?.units)) {
+          const available = new Set(this.availableUnits());
+          this.selectedUnits = new Set(result.value.units.filter(unit => available.has(unit)));
+          await this.restoreView([...this.selectedUnits], dataset);
+        }
+      } catch (error) {
+        if (dataset === this.getState()?.dataset) this.notice('Could not restore map view: ' + error.message, true);
+      }
+    })();
+    return this.preferencesPromise;
+  }
+
+  async restoreView(units, dataset) {
+    const key = this.unitKey(units);
+    const result = await this.api('view_preferences', {current:dataset, section:'experimental', key});
+    if (dataset !== this.getState()?.dataset || key !== this.unitKey(this.selectedUnits || [])) return;
+    const view = result.value || {};
+    this.$('map-start').value = typeof view.start === 'string' ? view.start : '';
+    this.$('map-end').value = typeof view.end === 'string' ? view.end : '';
+    this.dateEdited = !!(this.$('map-start').value || this.$('map-end').value);
+    this.$('map-basis').value = ['Confirmed', 'Including Pending', 'Including Planned'].includes(view.basis) ? view.basis : 'Confirmed';
+    this.speed = Number.isFinite(view.speed) ? Math.max(-10, Math.min(10, view.speed)) : 1;
+    this.$('map-speed').value = String(this.speed);
+    this.$('map-speed-label').textContent = Number(this.speed.toFixed(2)) + 'x';
+    this.pendingView = {key, ...view};
+  }
+
+  remember() {
+    if (!this.data || this.selectedUnits === null || this.loading || this.loadError || this.loadedDataset !== this.getState()?.dataset ||
+        this.unitKey(this.data.units) !== this.unitKey(this.selectedUnits || [])) return;
+    const {width, height} = this.size(), center = this.world({x:width / 2, y:height / 2});
+    const value = {start:this.$('map-start').value, end:this.$('map-end').value,
+      basis:this.$('map-basis').value, speed:this.speed, camera:{...center, scale:this.camera.scale},
+      date:this.groups()[this.index]?.date || null, progress:this.progress};
+    this.pendingPreference = {current:this.loadedDataset, units:[...this.data.units], value};
+    clearTimeout(this.preferenceTimer);
+    this.preferenceTimer = setTimeout(() => this.flushPreferences(), 120);
+  }
+
+  flushPreferences() {
+    clearTimeout(this.preferenceTimer);
+    const pending = this.pendingPreference;
+    this.pendingPreference = null;
+    if (pending) this.preferenceWrites = this.preferenceWrites.then(async () => {
+      const {current, units, value} = pending, section = 'experimental';
+      await this.api('view_preferences', {current, section, key:this.unitKey(units), value});
+      await this.api('view_preferences', {current, section, key:'last', value:{units}});
+    }).catch(error => this.notice('Could not remember map view: ' + error.message, true));
+    return this.preferenceWrites;
+  }
+
+  setExpanded(expanded) {
+    if (this.expanded === expanded) return;
+    this.expanded = expanded;
+    document.body.classList.toggle('map-expanded', expanded);
+    const button = this.$('map-expand'), label = expanded ? 'Exit fullscreen' : 'Expand map';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.setAttribute('aria-expanded', String(expanded));
+    // The resize observer keeps the same world point at the center.
+  }
+
   args() {
     const flows = this.getFlows(), available = new Set(flows.map(flow => flow.units));
     const args = {flow_ids:flows.map(flow => flow.flow_id), basis:this.$('map-basis').value};
@@ -194,15 +291,17 @@ window.FlowExperimental = class {
   async load(force = false) {
     const state = this.getState();
     if (!this.active || !state) return;
+    await this.preparePreferences();
+    if (!this.active || state.dataset !== this.getState()?.dataset) return;
     if (this.gesture || this.pendingSaves) { this.reloadNeeded = true; return; }
     this.reloadNeeded = false;
     const args = this.args();
     const key = JSON.stringify([state.dataset, this.getFlows(), state.accounts, state.map_positions, state.map_layouts, args]);
     if (!force && key === this.key) { this.draw(); return; }
     const generation = ++this.generation;
-    const oldDate = this.groups()[this.index]?.date;
+    const oldDate = this.groups()[this.index]?.date, oldProgress = this.progress;
     this.loading = true;
-    this.pause();
+    this.pause(false);
     this.message('Loading map...');
     try {
       const data = await this.api('experimental', args);
@@ -221,14 +320,24 @@ window.FlowExperimental = class {
         this.$('map-end').value = (data.end || '').slice(0, 10);
       }
       this.index = force ? -1 : this.groups().findIndex(group => group.date === oldDate);
-      this.progress = this.index < 0 ? 0 : 1;
+      this.progress = this.index < 0 ? 0 : oldProgress;
       if (first) this.fit();
+      if (this.pendingView?.key === this.unitKey(data.units)) {
+        const view = this.pendingView;
+        this.pendingView = null;
+        this.index = this.groups().findIndex(group => group.date === view.date);
+        this.progress = this.index < 0 ? 0 : Number.isFinite(view.progress) ? Math.max(-.18, Math.min(1.18, view.progress)) : 1;
+        if (view.camera && Object.values(view.camera).every(Number.isFinite)) {
+          const {width, height} = this.size(), {x, y, scale} = view.camera;
+          this.setCamera({scale, x:width / 2 - x * scale, y:height / 2 - y * scale});
+        }
+      }
       this.message(this.groups().length ? '' : data.units.length ? 'No flows match these units, period, and status basis.' : 'Choose units to show flows.');
       this.draw();
     } catch (error) {
       if (generation === this.generation) { this.loadError = true; this.message(error.message, true); }
     } finally {
-      if (generation === this.generation) { this.loading = false; this.controls(); }
+      if (generation === this.generation) { this.loading = false; this.controls(); this.remember(); }
     }
   }
 
@@ -272,41 +381,54 @@ window.FlowExperimental = class {
     this.progress = index < 0 ? 0 : 1;
     this.drawPulses();
     this.controls();
+    this.remember();
   }
 
   play() {
-    if (!this.groups().length || !this.speed || this.playing || this.loading || this.loadError) return;
-    if (this.index >= this.groups().length - 1 && this.progress >= 1) {
-      this.index = -1;
-      this.progress = 0;
+    const count = this.groups().length;
+    if (!count || !this.speed || this.playing || this.loading || this.loadError) return;
+    if (this.speed > 0) {
+      if (this.index >= count - 1 && this.progress >= 1) { this.index = -1; this.progress = 0; }
+      if (this.index < 0) this.index = 0;
+      else if (this.progress >= 1) { this.index++; this.progress = 0; }
+    } else {
+      if (this.index < 0) { this.index = count - 1; this.progress = 1; }
+      else if (this.progress <= 0) {
+        this.index = this.index > 0 ? this.index - 1 : count - 1;
+        this.progress = 1;
+      }
     }
-    if (this.index < 0) this.index = 0;
-    else if (this.progress >= 1) { this.index++; this.progress = 0; }
     this.playing = true;
     this.lastTick = performance.now();
     this.controls();
     this.frame = requestAnimationFrame(time => this.tick(time));
   }
 
-  pause() {
+  pause(save = true) {
     this.playing = false;
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.frame = null;
     this.controls();
+    if (save) this.remember();
   }
 
   tick(time) {
     if (!this.playing || !this.active) return;
-    this.progress += Math.min(.1, (time - this.lastTick) / 1000) * this.speed;
+    this.progress += Math.max(0, Math.min(.1, (time - this.lastTick) / 1000)) * this.speed;
     this.lastTick = time;
-    if (this.progress >= 1.18) {
-      this.progress = 0;
+    if (this.speed > 0 && this.progress >= 1.18) {
+      this.progress -= 1.18;
       this.index++;
       if (this.index >= this.groups().length) {
         this.index = this.groups().length - 1;
         this.progress = 1;
         this.pause();
       }
+      this.controls();
+    } else if (this.speed < 0 && this.progress <= -.18) {
+      this.progress += 1.18;
+      this.index--;
+      if (this.index < 0) { this.progress = 0; this.pause(); }
       this.controls();
     }
     this.drawPulses();
@@ -430,8 +552,13 @@ window.FlowExperimental = class {
       const pulse = this.svgNode('g', {'data-flow':flow.flow_id, role:'button', tabindex:'0',
         'aria-label':`${flow.name || 'Flow'}: ${flow.amount_display} ${flow.units}`, class:'map-pulse'});
       pulse.append(this.svgNode('circle', {cx:point.x, cy:point.y, r:Math.max(20, flow.radius), fill:'transparent'}));
-      pulse.append(this.svgNode('circle', {cx:point.x, cy:point.y, r:Math.min(14, Math.max(5, flow.radius)),
+      const radius = Math.min(14, Math.max(5, flow.radius));
+      pulse.append(this.svgNode('circle', {cx:point.x, cy:point.y, r:radius,
         fill:this.data.unit_colors[flow.units], stroke:'#fff', 'stroke-width':2, 'pointer-events':'none'}));
+      pulse.append(this.svgNode('text', {x:point.x, y:point.y - radius - 4,
+        'text-anchor':'middle', 'font-size':9, 'font-weight':600, fill:'#234c3c',
+        stroke:'#f0f4ed', 'stroke-width':2.5, 'stroke-linejoin':'round', 'paint-order':'stroke',
+        'pointer-events':'none'}, `${flow.amount_display} ${flow.units}`));
       pulse.append(this.svgNode('title', {}, `${flow.amount_display} ${flow.units} | ${flow.name}`));
       pulse.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); this.showFlow(flow); }
@@ -510,7 +637,7 @@ window.FlowExperimental = class {
       if (this.pointers.size) {
         const point = [...this.pointers.values()][0];
         this.gesture = {start:point, previous:point, moved:true, camera:{...this.camera}};
-      } else { this.gesture = null; if (this.reloadNeeded) this.load(); }
+      } else { this.gesture = null; this.remember(); if (this.reloadNeeded) this.load(); }
       return;
     }
     this.gesture = null;
@@ -522,6 +649,7 @@ window.FlowExperimental = class {
         if (flow) this.showFlow(flow);
       }
     }
+    this.remember();
     if (this.reloadNeeded && !this.pendingSaves) this.load();
   }
 
@@ -536,7 +664,7 @@ window.FlowExperimental = class {
     finally {
       this.pendingSaves--;
       this.reloadNeeded = true;
-      if (!this.gesture && !this.pendingSaves) this.load(true);
+      if (!this.gesture && !this.pendingSaves) this.load();
     }
   }
 

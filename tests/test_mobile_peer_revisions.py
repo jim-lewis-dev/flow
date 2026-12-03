@@ -38,20 +38,36 @@ class MobilePeerRevisionTests(TestCase):
         return self.phone.dispatch('update_flow', dict(flow=dict(flow_id=self.flow['flow_id'], **changes),
                                                        baseline=original, revision=revision))
 
-    def test_amount_draft_cannot_be_applied_in_a_different_unit(self):
+    def test_amount_and_units_have_independent_edit_revisions(self):
         self.other.save_flow(dict(self.flow, units='liters'))
         self.receive()
         before = peer_store.inventory(self.phone.repo)
-        for revision in (None, self.stamp):
-            with self.assertRaisesRegex(ValueError, 'Reopen'):
-                self.edit(revision, {'amount': '2'}, amount='3')
+        with self.assertRaisesRegex(ValueError, 'Reopen'):
+            self.edit(None, {'amount': '2'}, amount='3')
         self.assertEqual(before, peer_store.inventory(self.phone.repo))
-        self.assertFalse(self.phone.history.can_undo)
-        current = self.phone.state()['flows'][0]
-        self.assertEqual(('2', 'liters'), (current['amount'], current['units']))
-        result = self.edit(current['edit_revision'], {'amount': '2'}, amount='3')
-        self.assertEqual('3', result['record']['amount'])
+        result = self.edit(self.stamp, {'amount': '2'}, amount='3')
+        self.assertEqual(('3', 'liters'), (result['record']['amount'], result['record']['units']))
+        current = result['state']['flows'][0]
+        result = self.edit(current['edit_revision'], {'units': 'liters'}, units='kg')
+        self.assertEqual(('3', 'kg'), (result['record']['amount'], result['record']['units']))
         self.assertTrue(self.phone.history.can_undo)
+
+    def test_duplicate_amount_then_units_keeps_untouched_revision_valid(self):
+        copied = self.phone.dispatch('copy_flow', {'flow_id': self.flow['flow_id']})
+        record = copied['record']
+        shown = next(f for f in copied['state']['flows'] if f['flow_id'] == record['flow_id'])
+        revision = dict(shown['edit_revision'])
+        amount_edit = self.phone.dispatch('update_flow', dict(
+            flow=dict(flow_id=record['flow_id'], amount='8'),
+            baseline={'amount': record['amount']}, revision=revision))
+        refreshed = next(f for f in amount_edit['state']['flows'] if f['flow_id'] == record['flow_id'])
+        revision['amount'] = refreshed['edit_revision']['amount']
+        units_edit = self.phone.dispatch('update_flow', dict(
+            flow=dict(flow_id=record['flow_id'], units='liters'),
+            baseline={'units': record['units']}, revision=revision))
+        self.assertEqual(('8', 'liters'),
+                         (units_edit['record']['amount'], units_edit['record']['units']))
+        self.assertEqual('kg', self.phone.repo.get_flow(self.flow['flow_id'])['units'])
 
     def test_aba_and_delete_detect_even_a_remote_change_back_to_the_same_value(self):
         self.other.save_flow(dict(self.flow, name='Temporary'))
@@ -100,6 +116,6 @@ class MobilePeerRevisionTests(TestCase):
             with patch.object(revisions, 'decorate', side_effect=receive_between_values_and_tokens):
                 drawn = self.phone.state()['flows'][0]
         self.assertEqual(('kg', self.stamp), (drawn['units'], drawn['edit_revision']))
-        with self.assertRaisesRegex(ValueError, 'Amount changed'):
-            self.edit(drawn['edit_revision'], {'amount': '2'}, amount='3')
+        edited = self.edit(drawn['edit_revision'], {'amount': '2'}, amount='3')
+        self.assertEqual(edited['record']['amount'], '3')
         self.assertEqual('liters', self.phone.state()['flows'][0]['units'])

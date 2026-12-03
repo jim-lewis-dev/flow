@@ -207,6 +207,35 @@ class GraphAutoFitTests(IsolatedGuiTestCase):
         for observed, expected in zip(restored, original):
             self.assertAlmostEqual(observed, expected, places=5)
 
+    def test_views_restore_per_account_unit_set_after_restart(self):
+        from matplotlib.dates import date2num
+        self.select(("Checking", "USD"))
+        self.app.chart_start.set("2026-10-01 08:00:00")
+        self.app.chart_end.set("2026-10-08 17:00:00")
+        self.app.chart_basis.set("Including Planned")
+        self.app.chart_combined.set(True)
+        self.settle()
+        self.app.axes.set_xlim(date2num(datetime(2026, 10, 2, 12)), date2num(datetime(2026, 10, 6, 15)))
+        self.settle()
+        expected = self.app._graph_controls()
+        self.select(("Tank", "litres"))
+        self.app.chart_start.set("2026-10-20 09:00:00")
+        self.app.chart_end.set("Present")
+        self.app.chart_basis.set("Confirmed")
+        self.app.chart_combined.set(False)
+        self.settle()
+        other = self.app._graph_controls()
+        self.select(("Checking", "USD"))
+        self.assertEqual(self.app._graph_controls(), expected)
+        self.app.request_close()
+        self.app = type(self.app)(self.repo)
+        self.app.show_view("charts")
+        self.settle()
+        self.assertEqual(self.app._graph_controls(), expected)
+        self.select(("Tank", "litres"))
+        self.assertEqual(self.app._graph_controls(), other)
+        self.assertEqual(self.app.chart_end.get(), "Present")
+
 
 if __name__ == "__main__":
     unittest.main()

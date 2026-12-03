@@ -76,12 +76,12 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual('event tie', rows[self.identity]['row']['notes'])
         self.assertEqual('b', versions[self.identity]['notes'])
 
-    def test_quantity_and_unit_are_one_atomic_field(self):
+    def test_quantity_and_unit_are_independent_fields(self):
         amount = self.edit('amount', stamp=100, amount='3')
         unit = self.edit('unit', stamp=200, units='hours')
         rows, _, versions = self.assert_orders([amount, unit])
-        self.assertEqual(('2', 'hours'), tuple(rows[self.identity]['row'][key] for key in ('amount', 'units')))
-        self.assertEqual('unit', versions[self.identity]['amount'])
+        self.assertEqual(('3', 'hours'), tuple(rows[self.identity]['row'][key] for key in ('amount', 'units')))
+        self.assertEqual('amount', versions[self.identity]['amount'])
         self.assertEqual('unit', versions[self.identity]['units'])
         self.assert_relations(rows)
         self.assertIsNotNone(self.repo.get_account('A', 'hours'))
@@ -220,7 +220,7 @@ class ProjectionTests(unittest.TestCase):
         rows, _, versions = self.assert_orders([first, second])
         fields = versions[self.identity]
         self.assertEqual('second', fields['name'])
-        self.assertEqual('first', fields['amount'])
+        self.assertNotIn('amount', fields)
         self.assertEqual('first', fields['units'])
         self.assertFalse({'notes', 'tags', '__row__'} & fields.keys())
         stale = self.edit('stale', stamp=50, name='losing')

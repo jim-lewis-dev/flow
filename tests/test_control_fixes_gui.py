@@ -92,7 +92,7 @@ class ControlFixGuiTests(IsolatedGuiTestCase):
     def test_ledger_header_and_footer_actions_fit_when_resized_or_dates_expand(self):
         actions = self.app.ledger_actions.winfo_children()
         controls = [self.app.search_entry, self.app.reset_filters_button,
-                    self.app.date_filter_label,
+                    self.button("Dates"),
                     *(choice.button for choice in self.app.ledger_filters.values()), *actions]
         for geometry in ("1920x1200+0+0", "1366x768+0+0", "1120x700+0+0"):
             for start, end in (("", ""), ("2026-10-01 00:00:00", "2026-12-31 23:59:59")):

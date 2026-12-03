@@ -17,9 +17,9 @@
 .map-playback #map-play{background:var(--green);color:#fff}
 .map-speed{display:flex;align-items:center;gap:12px;font-size:12px;margin:10px 2px 6px}
 .map-speed input{padding:0;min-height:34px;accent-color:var(--green);border:0;flex:1;background:transparent}
-.map-speed output{width:26px;font-variant-numeric:tabular-nums}
+.map-speed output{width:48px;text-align:right;font-variant-numeric:tabular-nums}
 .map-timestamp{display:flex;justify-content:space-between;gap:8px;min-height:25px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);padding:0 2px}
-.map-frame{border:1px solid var(--line);border-radius:16px;background:#f0f4ed;overflow:hidden;box-shadow:inset 0 0 24px #56744b06}
+.map-frame{position:relative;border:1px solid var(--line);border-radius:16px;background:#f0f4ed;overflow:hidden;box-shadow:inset 0 0 24px #56744b06}
 #map-canvas{display:block;width:100%;height:clamp(310px,47dvh,560px);touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}
 .map-node{cursor:grab}.map-node:active{cursor:grabbing}.map-node:focus-visible rect{stroke:#27705c;stroke-width:3}.map-pulse{cursor:pointer}
 .map-help{margin:10px 1px 6px;line-height:1.6}
@@ -28,6 +28,26 @@
 .map-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 .map-detail-list{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px 14px;margin:0;font-size:14px;line-height:1.6}.map-detail-list dt{color:var(--muted)}.map-detail-list dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;font-variant-numeric:tabular-nums}
 .bottom-nav button[data-page="experimental"]{font-size:10px}
+.map-fullscreen{position:absolute;right:4px;top:4px;z-index:1;width:40px;min-height:40px;height:40px;padding:8px;color:var(--green)}
+.map-fullscreen .ui-icon{display:block;width:24px;height:24px;padding:2px;border:1px solid var(--line);border-radius:5px;background:#fff}
+.map-collapse-icon{display:none}
+.map-expanded .map-expand-icon{display:none}
+.map-expanded .map-collapse-icon{display:block}
+.map-expanded>.appbar,.map-expanded>.bottom-nav,.map-expanded #storage-warning{display:none}
+.map-expanded #experimental.active{position:fixed;inset:0;max-width:none;height:100dvh;padding:6px 14px 14px;background:var(--paper);z-index:20;display:flex;flex-direction:column;gap:5px}
+.map-expanded #experimental>.section-heading{min-height:30px;margin:0;justify-content:flex-end}
+.map-expanded #experimental>.section-heading button{min-height:30px;padding:3px 10px}
+.map-expanded #experimental>.section-heading h1,.map-expanded .map-filter-note,.map-expanded .map-selectors,.map-expanded .map-dates,.map-expanded .map-help{display:none}
+.map-expanded .map-playback{margin:0;flex-shrink:0}
+.map-expanded .map-speed{margin:0 2px;flex-shrink:0}
+.map-expanded .map-timestamp{min-height:18px;flex-shrink:0}
+.map-expanded .map-legend{margin:0;flex-shrink:0;max-height:32px;overflow:auto}
+.map-expanded #map-message{margin:0;flex-shrink:0}
+.map-expanded .map-frame{flex:1;min-height:0}
+.map-expanded #map-canvas{height:100%}
+.map-expanded #notice{bottom:12px}
+@media(orientation:landscape){.map-expanded #experimental.active{display:grid;grid-template-columns:minmax(230px,1fr) minmax(160px,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);gap:4px 10px}.map-expanded #experimental>.section-heading{grid-column:3;grid-row:1}.map-expanded .map-playback{grid-column:1;grid-row:1;padding:3px}.map-expanded .map-playback button{min-height:36px}.map-expanded .map-speed{grid-column:2;grid-row:1}.map-expanded .map-timestamp{grid-column:1;grid-row:2}.map-expanded .map-legend{grid-column:2 / 4;grid-row:2}.map-expanded .map-frame{grid-column:1 / 4;grid-row:3}.map-expanded #map-message{position:absolute;bottom:18px;left:24px;right:24px;z-index:2;background:var(--paper)}}
+
 .current-file,.file-label{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
 .dataset-item .file-label{text-align:left}
 .dataset-row{display:flex;gap:6px;align-items:stretch;margin-bottom:8px}
@@ -82,26 +102,25 @@
 #graphs>.section-heading button{min-height:36px}
 .graph-controls-panel{flex-shrink:0}
 .graph-selection{width:100%;display:flex;align-items:center;gap:6px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:11px;padding:9px 10px;margin-bottom:8px;max-height:104px;overflow:auto}
-#graph-selected{display:flex;flex:1;flex-wrap:wrap;gap:8px 14px;font-size:12px;line-height:1.35;min-width:0}
+#graph-selected{display:flex;flex:1;flex-wrap:wrap;gap:8px 14px;font-size:14px;line-height:1.35;min-width:0}
 .graph-pair{display:inline-flex;align-items:baseline;gap:6px;min-width:0;overflow-wrap:anywhere}
 .graph-swatch{width:10px;height:3px;flex:0 0 10px;display:inline-block;border-radius:2px;align-self:center}
 .graph-select-chevron{width:18px;height:18px;flex:0 0 18px;color:var(--muted)}
-.graph-fields{display:grid;grid-template-columns:minmax(0,1fr) clamp(104px,31vw,128px);gap:8px;align-items:center}
+.graph-fields{display:grid;grid-template-columns:minmax(0,1fr) clamp(132px,34vw,148px);gap:8px;align-items:center}
 .graph-fields>.field{margin:0;min-width:0}
 .graph-fields>.graph-date-field{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:11px;font-weight:400;color:var(--muted)}
 .graph-date-field>span{flex:0 0 28px}
 .graph-date-field>.date-control{flex:1;min-width:0}
-#graphs .graph-fields .date-control>input{font-size:12px;padding:8px 6px;font-variant-numeric:tabular-nums;min-height:40px;height:40px}
+#graphs .graph-fields .date-control>input{font-size:clamp(12px,3.16vw,13px);padding:8px 4px;font-variant-numeric:tabular-nums;min-height:40px;height:40px}
 .graph-fields .calendar,.graph-fields .calendar input{width:34px;min-width:34px;height:40px}
 .graph-fields .calendar .ui-icon{width:21px;height:21px}
-.graph-basis-field select{font-size:clamp(10px,2.8vw,12px);min-height:40px;height:40px;padding:7px 19px 7px 7px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2368776f' stroke-width='1.5'%3E%3Cpath d='m3 4 3 3 3-3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:12px}
+.graph-basis-field select{font-size:clamp(11px,3vw,13px);min-height:40px;height:40px;padding:7px 19px 7px 7px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2368776f' stroke-width='1.5'%3E%3Cpath d='m3 4 3 3 3-3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:12px}
 .graph-fields .graph-combined{margin:0;min-height:40px;gap:7px;font-size:11px;line-height:1.25}
 .graph-fields .graph-combined input{width:18px;height:18px;flex:0 0 18px}
 #graph-error{margin:0;flex-shrink:0;max-height:60px;overflow:auto}
 #graph-stage{position:relative;flex:1;min-height:0}
 #charts{height:100%;display:flex;flex-direction:column;gap:10px;overflow:auto;margin:0;border-radius:12px}
-#charts>.chart{flex:1 0 180px;min-height:180px;display:flex;flex-direction:column;padding:0;margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-#charts>.chart:only-child{flex:1 1 0;min-height:0}
+#charts>.chart{position:relative;flex:0 0 100%;height:100%;min-height:0;display:flex;flex-direction:column;padding:0;margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .chart svg.graph-svg{flex:1;min-height:0;height:0;width:100%;display:block;touch-action:none;user-select:none}
 .chart .legend{display:none;flex-shrink:0;padding:4px 10px;gap:4px 12px;font-size:11px;max-height:54px;overflow:auto}
 .chart .legend:has(.legend-combined){display:flex}
@@ -120,3 +139,7 @@
 .graph-expanded .graph-controls-panel{display:none}
 .graph-expanded .chart .legend,.graph-expanded .chart .legend-individual{display:inline-flex}
 .graph-expanded #notice{bottom:12px}
+
+.time-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.time-fields input{text-align:center;font-size:22px;font-variant-numeric:tabular-nums}.time-picker #time-date{margin:0 0 12px}.row-actions>.outline{min-width:100px}
+
+@media(orientation:landscape) and (min-width:760px){.graph-fields{grid-template-columns:minmax(190px,1fr) minmax(190px,1fr) 148px 148px}.graph-fields>.graph-date-field:first-child{grid-column:1;grid-row:1}.graph-fields>.graph-date-field:nth-child(3){grid-column:2;grid-row:1}.graph-basis-field{grid-column:3;grid-row:1}.graph-fields>.graph-combined{grid-column:4;grid-row:1}}

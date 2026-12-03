@@ -54,7 +54,7 @@ class SyncState:
         self._install_tables()
         conn = repo.conn
         # Persistent guards prevent clients without event capture from writing.
-        conn.create_function('flow_peer_write_allowed', 0, lambda: 3 if self._muted > 0 or self._capturing else 0)
+        conn.create_function('flow_peer_write_allowed', 0, lambda: 4 if self._muted > 0 or self._capturing else 0)
         conn.create_function('flow_peer_event_write_allowed', 1,
                              lambda payload: int(self._peer_event_payload is not None and payload == self._peer_event_payload))
         if self.tracking:
@@ -62,7 +62,7 @@ class SyncState:
             for table in ('unit_map_positions', 'graph_starts'):
                 for op in ('INSERT', 'UPDATE', 'DELETE'):
                     conn.execute(f'CREATE TRIGGER IF NOT EXISTS peer_guard_{table}_{op.lower()} '
-                                 f'BEFORE {op} ON {table} WHEN flow_peer_write_allowed()<>3 BEGIN '
+                                 f'BEFORE {op} ON {table} WHEN flow_peer_write_allowed()<>4 BEGIN '
                                  "SELECT RAISE(ABORT,'Update flow before editing this shared file.'); END")
         conn.create_function(self._prefix + '_active', 0, lambda: int(self._capturing and not self._muted))
         conn.create_function(self._prefix + '_row', -1, lambda *v: _json(v))

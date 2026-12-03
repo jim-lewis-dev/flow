@@ -22,22 +22,25 @@ const data = {start: '2026-10-01 00:00:00', end: '2026-10-02 00:00:00', series: 
   {name: 'Battery', units: 'Wh', points: [['2026-10-01 00:00:00', '100', '100']]},
   {name: 'Laptop', units: 'Wh', points: [['2026-10-01 00:00:00', '20', '20']]}
 ]};
+let rejectUpdate = false, cancelDate = false;
 let now = new Date(2026, 11, 1, 9, 8, 7);
 class Clock extends Date {
   constructor(...args) { super(...(args.length ? args : [now.getTime()])); }
   static now() { return now.getTime(); }
 }
-const context = vm.createContext({document, Event, console, Date: Clock,
+const context = vm.createContext({document, Event, console, Date: Clock, window: {},
   setTimeout: () => 1, clearTimeout() {}, connectCalendar() {},
   flowChoices: {close() {}}, experimental: {reset() {}}, bindDateInput() {},
   api: async (action, args) => {
     calls.push({action, args});
+    if(action==='pick_date')return cancelDate?{canceled:true}:{date:'2026-12-04'};
     if (action === 'copy_flow') {
       const original = JSON.parse(run('JSON.stringify(state.flows[0])'));
-      const record = {...original, flow_id: 'copy'};
+      const record = {...original, flow_id: 'copy', date: run('localNow()')};
       return {record, state: {dataset: 'camp.sqlite3', flows: [original, record]}};
     }
     if (action === 'update_flow') {
+      if(rejectUpdate)throw new Error('Amount changed on another device. Reopen the record before editing it.');
       const record = {...JSON.parse(run('JSON.stringify(editorBase)')), ...args.flow};
       return {record, state: {dataset: 'camp.sqlite3', flows: [record]}};
     }
@@ -100,13 +103,61 @@ async function main() {
   assert.equal(node('required-hint').parentElement.className, 'sheet-footer');
   assert.equal(node('notice').hidden, true, 'Duplicate uses the existing footer, not an overlay');
   assert.equal(run('editing'), 'copy');
-  assert.equal(node('f-date').value, '2026-10-01 08:07:06', 'Duplication retains the original date and time');
+  assert.equal(node('f-date').value, '2026-12-01 10:00:01', 'Phone duplication uses the current date and time');
   node('f-notes').value = 'Edited copy';
   await run("commitField('notes')");
   assert.equal(calls.at(-1).args.flow.flow_id, 'copy', 'Subsequent edits target the duplicate');
   assert.equal(calls.at(-1).args.flow.notes, 'Edited copy');
   await run('closeEditor()');
   assert.equal(node('notice').parentElement, document.body);
+  assert.equal(node('delete-flow').className, 'outline danger');
+  run('openEditor(state.flows[0])');
+  node('f-amount').value = '12';rejectUpdate=true;
+  await run('closeEditor()');
+  assert.equal(node('editor').open,false,'A rejected edit does not trap the user in the editor');
+  assert.match(node('notice').textContent,/Amount changed/);
+  assert.equal(run('state.flows[0].amount'),'10','Rejected changes do not overwrite the saved record');
+  rejectUpdate=false;run('openEditor(state.flows[0])');
+  await run('closeEditor()');
+  assert.equal(node('editor').open,false,'Reopening clears the failed request state');
+  run(source.slice(source.indexOf('// Calendar and typing share'),source.indexOf('\nfunction bindDateInput')));
+  node('f-date').value='2026-12-01 9:8:7';
+  let calendarChanges=0;node('f-date').addEventListener('change',()=>calendarChanges++);
+  run("chooseTime($('f-date'),'2026-12-04')");
+  assert.equal(node('time-hour').value,'09');
+  assert.equal(node('time-minute').value,'08');
+  assert.equal(node('time-second').value,'07');
+  run('cancelTimePicker()');
+  assert.equal(node('f-date').value,'2026-12-01 9:8:7');
+  assert.equal(calendarChanges,0,'Cancel leaves the original date and time untouched');
+  run("chooseTime($('f-date'),'2026-12-04')");
+  node('time-hour').value='24';run('setTimePicker()');
+  assert.equal(node('time-picker').open,true,'Invalid time keeps the picker open');
+  node('time-hour').value='3';node('time-minute').value='2';node('time-second').value='1';
+  run('setTimePicker()');
+  assert.equal(node('f-date').value,'2026-12-04 03:02:01');
+  assert.equal(calendarChanges,1,'Date and time commit together once');
+  run("window.FlowNative={};connectCalendar('f-date','f-calendar')");
+  assert.equal(node('f-calendar').type,'button');
+  node('f-calendar').dispatchEvent(new Event('click'));await tick();
+  assert.equal(node('time-picker').open,true,'Choosing the same native calendar date still opens time');
+  assert.equal(calls.findLast(call=>call.action==='pick_date').args.date,'2026-12-04');run('cancelTimePicker()');
+  cancelDate=true;node('f-calendar').dispatchEvent(new Event('click'));await tick();
+  assert.equal(node('time-picker').open,false,'Canceling the native date picker leaves time closed');
+  run(source.match(/const displayDate=.*\n/)[0]);
+  run(source.slice(source.indexOf('let anchorClosed='),source.indexOf("\nbind('new-file-toggle'")));
+  run("state.accounts=[{name:'Tank',units:'L',opening_at:'2026-12-01 00:00:00',opening_amount:null}];globalThis.anchorResults=[];openAnchor(state.accounts[0],value=>anchorResults.push(value))");
+  assert.equal(node('anchor-cancel').hidden,false);
+  await run('closeAnchor()');
+  assert.equal(node('anchor').open,true,'Missing starting balance stays required on Done');
+  assert.match(node('anchor-error').textContent,/required/);
+  await run('cancelAnchor()');
+  assert.equal(node('anchor').open,false);
+  assert.equal(run('anchorResults.join()'),'false');
+  run("state.accounts[0].opening_amount='0';openAnchor(state.accounts[0],value=>anchorResults.push(value))");
+  await run('closeAnchor()');
+  assert.equal(node('anchor').open,false);
+  assert.equal(run('anchorResults.join()'),'false,true','A known zero is a valid starting balance');
   for (const [value, label] of [['Money.sqlite3', 'Money'], ['water.SQLITE3', 'water'],
     ['Energy.sqlite', 'Energy'], ['Calories.db', 'Calories'], ['Project.v2', 'Project.v2'],
     ['Internal storage/Flow/Money.sqlite3', 'Internal storage/Flow/Money']]) {
@@ -114,6 +165,6 @@ async function main() {
     assert.equal(run('fileLabel(filename)'), label);
   }
 
-  console.log('New-flow time, draft preservation, duplicate footer feedback, file labels passed.');
+  console.log('Mobile form dates, duplicate feedback, stale-edit exit, time picker and file labels passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

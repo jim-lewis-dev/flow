@@ -28,7 +28,7 @@ let flows = ['L', 'Wh'].map((units, index) => ({flow_id:units, units,
   amount_display:index ? '1000' : '2', radius:17, status:'Complete'}));
 const colors = {L:'#0072B2', Wh:'#D55E00'};
 let queued = false;
-const pending = [], calls = [];
+const pending = [], calls = [], preferences = new Map();
 function response(args) {
   const available = [...new Set(flows.map(flow => flow.units))].sort();
   const units = [...new Set(args.units === undefined ? available.slice(0,1) : args.units)].filter(unit => available.includes(unit)).sort();
@@ -41,6 +41,11 @@ function response(args) {
 }
 async function api(action, args) {
   calls.push({action,args});
+  if (action === 'view_preferences') {
+    const key = JSON.stringify([args.current, args.section, args.key]);
+    if ('value' in args) preferences.set(key, JSON.parse(JSON.stringify(args.value)));
+    return {value:preferences.get(key) || null};
+  }
   if (action === 'experimental_details') return {at:'2026-10-01 12:00:00',scope:'Shown through this step',
     balances:args.units.map(units => ({units, balance:'10', balance_display:'10', incoming_display:'2',
       outgoing_display:'1', opening_amount:'11', opening_display:'11', opening_at:'2026-10-01'}))};
@@ -55,7 +60,7 @@ async function api(action, args) {
   return result;
 }
 const window = {};
-const context = vm.createContext({document, window, Event, console,
+const context = vm.createContext({document, window, Event, console, setTimeout, clearTimeout,
   ResizeObserver:class {observe() {}}, requestAnimationFrame:() => 1, cancelAnimationFrame() {},
   performance:{now:() => 0}});
 const run = text => vm.runInContext(text, context);
@@ -89,6 +94,21 @@ async function choose(index, checked) {
   assert.equal(water.getAttribute('fill'), colors.L);
   assert.equal(energy.getAttribute('fill'), colors.Wh);
   assert.notEqual(water.getAttribute('cy'), energy.getAttribute('cy'));
+  // Labels sit above the visible dot, independently of its enlarged touch target.
+  for (const pulse of document.querySelectorAll('[data-flow]')) {
+    const circle = pulse.querySelector('circle[pointer-events="none"]');
+    const label = pulse.querySelector('text');
+    assert.equal(Number(label.getAttribute('y')), Number(circle.getAttribute('cy')) - Number(circle.getAttribute('r')) - 4);
+    assert.match(label.textContent, /(?:L|Wh)$/);
+  }
+  assert.equal(node('map-speed').getAttribute('min'), '-10');
+  assert.equal(node('map-speed').getAttribute('max'), '10');
+  assert.equal(node('map-speed').getAttribute('step'), 'any');
+  map.setExpanded(true);
+  assert.equal(document.body.classList.contains('map-expanded'), true);
+  assert.equal(node('map-expand').getAttribute('aria-expanded'), 'true');
+  map.setExpanded(false);
+  assert.equal(document.body.classList.contains('map-expanded'), false);
   await map.showNode('Supply');
   assert.match(node('map-detail-body').textContent, /10 L/);
   assert.match(node('map-detail-body').textContent, /10 Wh/);
@@ -163,12 +183,71 @@ async function choose(index, checked) {
   assert.equal(node('map-unit-legend').hidden, true);
   assert.equal(node('map-play').disabled, true);
 
+  // Reverse traverses the same groups backward without modifying their records.
+  map.selectedUnits = new Set(['L','Wh']);
+  await map.load(true);
+  const originalGroups = map.data.groups;
+  map.data.groups = [0,1,2].map(i => ({date:`2026-10-01 12:00:0${i}`, flows:originalGroups[0].flows}));
+  const unchanged = JSON.stringify(map.data.groups);
+  map.seek(2);
+  node('map-speed').value = '-.5';
+  node('map-speed').dispatchEvent(new Event('input'));
+  map.play();
+  map.tick(100);
+  assert.equal(map.index, 2);
+  assert.equal(map.progress, .95);
+  map.speed = -10;
+  for (let time=200;time<=1000;time+=100) map.tick(time);
+  assert.equal(map.index, -1);
+  assert.equal(map.playing, false);
+  assert.equal(JSON.stringify(map.data.groups), unchanged);
+  node('map-speed').value = '0';
+  node('map-speed').dispatchEvent(new Event('input'));
+  map.play();
+  assert.equal(map.playing, false);
+  node('map-speed').value = '.25';
+  node('map-speed').dispatchEvent(new Event('input'));
+  map.play(); map.tick(100);
+  assert.equal(map.index, 0);
+  assert.equal(map.progress, .025);
+  map.pause();
+  map.data.groups = originalGroups;
+
+  // Per-file/unit-set preferences restore exact fields, camera and paused step.
+  node('map-start').value = '2026-10-01 10:20:30';
+  node('map-end').value = '2026-10-02 12:34:56';
+  node('map-basis').value = 'Including Pending';
+  map.dateEdited = true;
+  map.camera = {x:-12,y:18,scale:1.75};
+  map.index = 0; map.progress = .4; map.speed = -2.25;
+  map.remember(); await map.flushPreferences();
+  map.reset(); await map.load();
+  assert.deepEqual([...map.selectedUnits], ['L','Wh']);
+  assert.equal(node('map-start').value, '2026-10-01 10:20:30');
+  assert.equal(node('map-end').value, '2026-10-02 12:34:56');
+  assert.equal(node('map-basis').value, 'Including Pending');
+  assert.equal(map.speed, -2.25);
+  assert.equal(map.index, 0);
+  assert.equal(map.progress, .4);
+  assert.equal(map.playing, false);
+  assert.equal(map.camera.scale, 1.75);
+  assert.equal(map.camera.x, -12);
+  assert.equal(map.camera.y, 18);
+  const memory = JSON.stringify([...preferences]);
+  map.selectedUnits = new Set(['Wh','L']);
+  await map.restoreView([...map.selectedUnits], state.dataset);
+  await map.load(true);
+  assert.equal(map.camera.scale, 1.75);
+  assert.equal(JSON.stringify([...preferences]), memory);
+  await map.flushPreferences();
+
   // A slower previous selection cannot repaint the newest selection.
   queued = true;
   map.selectedUnits = new Set(['L']);
   const older = map.load(true);
   map.selectedUnits = new Set(['Wh']);
   const newer = map.load(true);
+  await tick();
   pending.pop()(); await newer;
   pending.pop()(); await older;
   assert.deepEqual([...map.selectedUnits], ['Wh']);
@@ -178,6 +257,7 @@ async function choose(index, checked) {
   node('map-units').click();
   const oldCheckbox = node('picker-options').querySelector('input');
   const stale = map.load(true);
+  await tick();
   state = {...state, dataset:'another.sqlite3'};
   map.reset();
   oldCheckbox.checked = true;
@@ -195,6 +275,7 @@ async function choose(index, checked) {
   flows = [{flow_id:'new', units:'Wh', ...{from_account:'A',to_account:'B'}}];
   await map.load(true);
   assert.deepEqual([...map.selectedUnits], ['Wh']);
-  assert(calls.every(call => ['experimental','experimental_details','save_positions'].includes(call.action)));
-  console.log('Experimental unit sets, saved drag context, open-canvas zoom, colors and stale replies passed.');
+  assert(calls.every(call => ['experimental','experimental_details','save_positions','view_preferences'].includes(call.action)));
+  await map.flushPreferences();
+  console.log('Experimental unit sets, reverse playback, view memory, labels, expansion, drag context, zoom and stale replies passed.');
 })().catch(error => {console.error(error);process.exitCode=1;});

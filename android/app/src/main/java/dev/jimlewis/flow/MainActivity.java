@@ -1,6 +1,7 @@
 package dev.jimlewis.flow;
 
 import android.app.Activity;
+import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -168,6 +169,22 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void pickDate(String id, JSONObject args) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            java.time.LocalDate initial;
+            try { initial = java.time.LocalDate.parse(args.optString("date")); }
+            catch (Exception invalid) { initial = java.time.LocalDate.now(); }
+            DatePickerDialog picker = new DatePickerDialog(this, (view, year, month, day) -> {
+                String date = String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month + 1, day);
+                answer(id, "{\"ok\":true,\"result\":{\"date\":" + JSONObject.quote(date) + "}}");
+            }, initial.getYear(), initial.getMonthValue() - 1, initial.getDayOfMonth());
+            picker.setOnCancelListener(dialog -> answer(id, "{\"ok\":true,\"result\":{\"canceled\":true}}"));
+            picker.setButton(android.content.DialogInterface.BUTTON_POSITIVE, "Set", picker);
+            picker.show();
+        });
+    }
+
     private final class Bridge {
         @JavascriptInterface public void request(String id, String payload) {
             worker.execute(() -> {
@@ -193,6 +210,9 @@ public final class MainActivity extends Activity {
                                 } else answer(id, result.toString());
                             } catch (Exception error) { fail(id, error); }
                         });
+                    } else if ("pick_date".equals(action)) {
+                        JSONObject args = request.optJSONObject("args");
+                        pickDate(id, args == null ? new JSONObject() : args);
                     } else if ("pick_open".equals(action)) {
                         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                             .addCategory(Intent.CATEGORY_OPENABLE)
