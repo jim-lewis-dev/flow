@@ -109,7 +109,6 @@ def _validate_seed(value):
 def _write_guards(repo):
     for table in TABLES:
         for operation in ('INSERT', 'UPDATE', 'DELETE'):
-            repo.conn.execute(f'DROP TRIGGER IF EXISTS peer_guard_{table}_{operation.lower()}')
             repo.conn.execute(f'CREATE TRIGGER peer_guard_{table}_{operation.lower()} BEFORE {operation} ON {table} '
                               "WHEN flow_peer_write_allowed()<>4 BEGIN "
                               "SELECT RAISE(ABORT,'Update flow before editing this shared file.'); END")
@@ -140,121 +139,6 @@ def _initialize(repo, value):
     sync._set('peer_protocol', PROTOCOL)
     sync._set('peer_clock', [0, 0])
     sync._replace_rows({k: rows[k] for k in order})
-
-
-def _consolidated_history(original, current):
-    """Build deterministic, bounded current-format edits from seed to ledger."""
-    initial = {key: original['snapshot'][key] for key in original['order']}
-    identities = initial.keys() | current.keys()
-    # Write support rows first, complete flows with their ordered tags next,
-    # then remove unused supports. A flow and its tags stay in one transaction.
-    groups = []
-    for table in TABLES:
-        if table in ('flows', 'flow_tags'):
-            continue
-        groups.extend([[key] for key in sorted(identities)
-                       if (current.get(key) or {}).get('table') == table])
-    flows = {}
-    for identity in identities:
-        entity = current.get(identity) or initial[identity]
-        if entity['table'] in ('flows', 'flow_tags'):
-            flows.setdefault(entity['key'][0], []).append(identity)
-    groups.extend(sorted(flows[key]) for key in sorted(flows))
-    for table in reversed(TABLES):
-        if table in ('flows', 'flow_tags'):
-            continue
-        groups.extend([[key] for key in sorted(initial.keys() - current.keys()) if initial[key]['table'] == table])
-    state, events, pending, versions = initial, [], [], {}
-    baseline = _digest(original['snapshot'], original['order'])
-    def event(changes):
-        parents = [events[-1]['id']] if events else []
-        content = hashlib.sha256(_json([baseline, parents, changes]).encode()).hexdigest()
-        return dict(id=str(uuid.uuid5(uuid.UUID(original['dataset']), 'flow-history-4:' + content)),
-                    dataset=original['dataset'], parents=parents, stamp=[1, len(events)], changes=changes)
-    def changes_for(group):
-        changes = []
-        for identity in group:
-            old, new = state.get(identity), current.get(identity)
-            if old != new:
-                entity = new or old
-                changes.append(dict(table=entity['table'], key=entity['key'],
-                                    before=old['row'] if old else None,
-                                    after=new['row'] if new else None))
-        return changes
-    def flush():
-        nonlocal state, pending, versions
-        if pending:
-            value = event(pending)
-            _validate_event(value, original['dataset'])
-            events.append(value)
-            state, _, versions = project(initial, events)
-            pending = []
-    for group in groups:
-        changes = changes_for(group)
-        if not changes:
-            continue
-        if pending and _event_bytes([event(pending + changes)]) > BATCH_BYTES:
-            flush()
-            changes = changes_for(group)
-        if changes and _event_bytes([event(changes)]) > BATCH_BYTES:
-            raise ValueError('A record is too large for shared history cleanup. No changes were made.')
-        pending.extend(changes)
-    flush()
-    if state != current:
-        raise ValueError('Shared history cleanup would change records. No changes were made.')
-    return events, versions
-
-
-def upgrade_history(repo):
-    """Consolidate version 3 history once, preserving records and file identity.
-
-    All copies must be synchronized before the application update. Equal copies
-    produce exactly the same new edits, independent of their former event order,
-    clocks and device names. The original seed keeps the registered baseline
-    unchanged; only its protocol and the edit journal are updated.
-    """
-    if _meta(repo, 'peer_protocol') != 3:
-        return False
-    sync = repo.sync
-    if repo.conn.in_transaction:
-        raise ValueError('Finish the current transaction before upgrading shared history.')
-    with sync.muted(), repo.conn:
-        repo.conn.execute('BEGIN IMMEDIATE')
-        # A second connection may have finished the same upgrade while opening.
-        if _meta(repo, 'peer_protocol') != 3:
-            return False
-        original = json.loads(repo.conn.execute('SELECT payload FROM peer_seed WHERE singleton=1').fetchone()[0])
-        if original.get('protocol') != 3 or original.get('dataset') != dataset(repo):
-            raise ValueError('Shared history does not match this file. No cleanup was applied.')
-        updated = dict(original, protocol=PROTOCOL)
-        _validate_seed(updated)
-        if _digest(original['snapshot'], original['order']) != genesis(repo):
-            raise ValueError('Shared file identity does not match its starting snapshot.')
-        old_events = [json.loads(r[0]) for r in repo.conn.execute('SELECT payload FROM peer_events ORDER BY sequence')]
-        _history_stamps(old_events, original['dataset'])
-        current = sync._rows()
-        for entity in current.values():
-            _entity(entity)
-        events, versions = _consolidated_history(original, current)
-        # The current ledger is never rewritten. Transactional DDL and metadata
-        # updates roll back together if validation or disk writes fail.
-        repo.conn.execute('DROP TRIGGER peer_immutable_peer_seed_update')
-        repo.conn.execute('DROP TRIGGER peer_immutable_peer_events_delete')
-        repo.conn.execute('DELETE FROM peer_heads')
-        repo.conn.execute('DELETE FROM peer_events')
-        repo.conn.execute('UPDATE peer_seed SET payload=? WHERE singleton=1', (_json(updated),))
-        for table, operation in (('peer_seed', 'UPDATE'), ('peer_events', 'DELETE')):
-            repo.conn.execute(f'CREATE TRIGGER peer_immutable_{table}_{operation.lower()} BEFORE {operation} ON {table} '
-                              "BEGIN SELECT RAISE(ABORT,'Peer history is immutable.'); END")
-        sync._set('peer_protocol', PROTOCOL)
-        sync._set('peer_clock', [0, 0])
-        _write_guards(repo)
-        for event in events:
-            _append(repo, event)
-        sync._write_versions(versions)
-        sync._write_versions({}, remote=True)
-        sync._peer_format_version = None
-        return True
 
 
 def require_current(repo):

@@ -179,8 +179,7 @@ class PeerNetworkTests(unittest.TestCase):
         identity = self.connect(b, a)
         with closing(Repository(source)) as repo:
             baseline = peer_store.genesis(repo)
-        # Earlier upgrades retained a protocol-2 seed despite marking the
-        # file protocol 3. Build that representation without an old reader.
+        # A seed with an incompatible protocol must not be exchanged.
         with closing(sqlite3.connect(source)) as db, db:
             trigger = db.execute("SELECT sql FROM sqlite_master WHERE name='peer_immutable_peer_seed_update'").fetchone()[0]
             seed = json.loads(db.execute("SELECT payload FROM peer_seed").fetchone()[0])

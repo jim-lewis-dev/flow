@@ -15,7 +15,7 @@ from unittest.mock import patch
 from gui_test_support import IsolatedGuiTestCase
 from flowledger.core import Repository
 from flowledger import peer_store
-from flowledger.file_picker import FilePicker, FileChoice, known_files
+from flowledger.file_picker import FilePicker, FileChoice, known_files, delete_local_file
 from flowledger.peer_network import default_config_dir
 
 
@@ -84,6 +84,44 @@ class PickerFilesTests(_PickerCase):
         path.unlink()
         self.assertEqual(known_files(), [])
         self.assertFalse(path.exists())
+
+    def test_delete_refuses_busy_replaced_and_newly_shared_files(self):
+        path = self.work / "Water.sqlite3"
+        self.make_file(path)
+        info = path.stat()
+        identity = info.st_dev, info.st_ino
+        with closing(sqlite3.connect(path)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            with self.assertRaisesRegex(ValueError, "busy"):
+                delete_local_file(path, identity)
+            self.assertTrue(path.exists())
+        path.rename(self.work / "previous.sqlite3")
+        self.make_file(path)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            delete_local_file(path, identity)
+        info = path.stat()
+        identity = info.st_dev, info.st_ino
+        self.register(path, "now-shared")
+        with self.assertRaisesRegex(ValueError, "Stop sharing"):
+            delete_local_file(path, identity)
+        self.assertTrue(path.exists())
+
+    def test_delete_clears_only_selected_file_and_its_local_view_preferences(self):
+        from flowledger.view_preferences import ViewPreferences
+        first = self.work / "Water.sqlite3"
+        other = self.data / "Water.sqlite3"
+        self.make_file(first)
+        self.make_file(other)
+        saved = other.read_bytes()
+        ViewPreferences(first).save("graphs", "last", [["Tank", "L"]])
+        ViewPreferences(other).save("graphs", "last", [["Tank", "kg"]])
+        info = first.stat()
+        self.assertEqual(delete_local_file(first, (info.st_dev, info.st_ino)),
+                         "File deleted from this computer.")
+        self.assertFalse(first.exists())
+        self.assertEqual(other.read_bytes(), saved)
+        self.assertIsNone(ViewPreferences(first).load("graphs", "last"))
+        self.assertEqual(ViewPreferences(other).load("graphs", "last"), [["Tank", "kg"]])
 
 
 @unittest.skipUnless(os.environ.get("DISPLAY"), "Tk needs a display")
@@ -209,6 +247,52 @@ class FilePickerTests(_PickerCase):
         self.app = None
         self.assertFalse(path.exists())
         self.assertIn("Cannot open dataset", errors.getvalue())
+
+    def test_delete_cancel_keeps_file_and_delete_cell_keeps_open_behavior_separate(self):
+        path = self.work / "Water.sqlite3"
+        other = self.work / "Other.sqlite3"
+        self.make_file(path)
+        self.make_file(other)
+        app = self.launch()
+        app.tree.selection_set(str(path))
+        with patch.object(app, "_confirm_delete", return_value=False):
+            app.delete_selected()
+        self.assertTrue(path.exists())
+        self.assertIsNone(app.selected_path)
+        x, y, width, height = app.tree.bbox(str(path), "delete")
+        with patch.object(app, "_confirm_delete", return_value=True) as confirm:
+            app.tree.event_generate("<ButtonPress-1>", x=x + width // 2, y=y + height // 2)
+            app.tree.event_generate("<ButtonRelease-1>", x=x + width // 2, y=y + height // 2)
+            app.update()
+        confirm.assert_called_once()
+        self.assertFalse(path.exists())
+        self.assertNotIn(str(path), app.tree.get_children())
+        self.assertIsNone(app.selected_path)
+        self.assertEqual(app.message.get(), "File deleted from this computer.")
+        x, y, width, height = app.tree.bbox(str(other), "name")
+        app.tree.event_generate("<ButtonPress-1>", x=x + 10, y=y + height // 2)
+        app.tree.event_generate("<ButtonRelease-1>", x=x + 10, y=y + height // 2)
+        self.assertEqual(app.selected_path, other)
+
+    def test_delete_key_refuses_registered_shared_copies_and_remote_offers(self):
+        path = self.data / "shared" / "Money.sqlite3"
+        dataset = self.make_file(path, shared=True)
+        self.register(path, dataset)
+        app = self.launch()
+        app.peer.remote = [dict(dataset="remote-id", name="Energy", peer_name="Laptop", peer_id="other")]
+        app._render_files()
+        with patch.object(app, "_confirm_delete") as confirm:
+            app.tree.selection_set("remote:remote-id")
+            self.assertEqual(app.tree.set("remote:remote-id", "delete"), "")
+            app.delete_selected()
+            app.tree.selection_set(str(path))
+            app.tree.focus_force()
+            app.tree.event_generate("<Delete>")
+            app.update()
+            confirm.assert_not_called()
+        self.assertTrue(path.exists())
+        self.assertIn("Stop sharing", app.message.get())
+        self.assertIsNone(app.selected_path)
 
     def test_no_argument_main_opens_picker_then_only_the_chosen_repository(self):
         from flowledger.__main__ import main

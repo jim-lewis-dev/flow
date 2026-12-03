@@ -157,6 +157,8 @@ flow /path/to/travel.sqlite3
 
 Without an argument, `flow` opens a file chooser. Local and Shared labels distinguish files with the same name. Existing shared copies open offline; joining a new shared file requires a reachable paired device. Choose **New file** to create a database or **Open file** to browse elsewhere.
 
+Use **Delete** beside a file to remove it from this computer, after confirmation. Close other windows using that file first. A shared file must be stopped under **Sync > Shared files > Stop sharing** before its local copy can be deleted. Other devices keep their own copies.
+
 `flow money` looks for `money.sqlite3` in the current directory, then in `~/.local/share/flowledger`, creating it there if needed. Names are case-sensitive on Linux. Explicit paths are used directly. `$XDG_DATA_HOME`, if set, replaces `~/.local/share`.
 
 The app displays database names without their file extension. Existing files keep their names and locations on disk.
