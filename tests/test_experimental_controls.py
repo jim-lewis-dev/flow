@@ -162,6 +162,63 @@ class ExperimentalControlsTests(IsolatedGuiTestCase):
         self.assertEqual(view.speed_var.get(), 2)
         self.assertEqual(database, self.database())
 
+    def test_fractional_reverse_playback_and_direction_change_preserve_position(self):
+        from unittest.mock import patch
+        view = self.view
+        database = self.database()
+        view.jump_end()
+        view._stepped = False
+        view.speed_scale.set(-2.5)
+        self.pump()
+        self.assertAlmostEqual(view._duration(), 400)
+        with patch("flowledger.experimental.time.monotonic", return_value=100):
+            view.toggle_play()
+        with patch("flowledger.experimental.time.monotonic", return_value=100.1):
+            view.after_cancel(view._after_id)
+            view._tick()
+            self.assertAlmostEqual(view._progress, .75)
+            view.speed_var.set(2.5)
+            view._speed_changed()
+            self.assertAlmostEqual(view._progress, .75)
+        with patch("flowledger.experimental.time.monotonic", return_value=100.15):
+            view.after_cancel(view._after_id)
+            view._tick()
+            self.assertAlmostEqual(view._progress, .875)
+        view.pause()
+        view.jump_end()
+        view._stepped = False
+        view.speed_var.set(-10)
+        with patch("flowledger.experimental.time.monotonic", return_value=200):
+            view.toggle_play()
+        with patch("flowledger.experimental.time.monotonic", return_value=200.11):
+            view.after_cancel(view._after_id)
+            view._tick()
+            self.assertEqual(view._index, 1)
+            self.assertEqual(view._progress, 1)
+        view.pause()
+        self.assertEqual(database, self.database())
+
+    def test_experimental_reopens_same_view_paused_without_copying_positions(self):
+        from flowledger.view_preferences import ViewPreferences
+        view = self.view
+        view.speed_scale.set(-2.5)
+        view._speed_changed()
+        view.jump_end()
+        view._zoom = .45
+        view._draw_scene()
+        expected = view.get_state()
+        self.app.request_close()
+        self.app = type(self.app)(self.repo)
+        self.view = self.app.experimental
+        self.app.show_view("experimental")
+        self.pump()
+        restored = self.view.get_state()
+        for key in ("units", "from", "through", "basis", "speed", "index", "progress", "zoom"):
+            self.assertEqual(restored[key], expected[key], key)
+        self.assertFalse(self.view._playing)
+        saved = ViewPreferences(self.repo.path).load("experimental", ViewPreferences.selection(["USD"]))
+        self.assertNotIn("positions", saved)
+
 
 if __name__ == "__main__":
     unittest.main()

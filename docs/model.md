@@ -41,7 +41,7 @@ GUI amounts and starting balances accept `+`, `-`, `*`, `/`, `^`, parentheses, a
 
 Powers bind before multiplication and unary signs and group from the right: `2^3^2 = 512`, `-2^2 = -4`, and `(-2)^2 = 4`. Negative exponents are supported (`2^-3 = 0.125`). Fractional exponents accept real roots, including odd roots of negative values when expressed as a fraction (`(-8)^(1/3) = -2`). `0^0`, negative powers of zero, non-real results, and calculations exceeding the entry limits produce field errors without changing the saved value.
 
-Dates are local wall-clock times. Months and days need no leading zero. A date without a time denotes midnight; an entered time can include seconds. The desktop ledger shows saved timestamps in full in its Date/Time column; date-only records remain date-only. Graph date entries keep text unchanged while you type and format it on Enter or when you leave the field. There is no separate flag indicating whether a time was typed. A flow ID is generated when a record is created and remains stable through editing; copying a flow creates a new ID.
+Dates are local wall-clock times. Months and days need no leading zero. A date without a time denotes midnight; an entered time can include seconds. The desktop ledger shows saved timestamps in full in its Date/Time column; date-only records remain date-only. Graph date entries keep text unchanged while you type and format it on Enter or when you leave the field. There is no separate flag indicating whether a time was typed. A flow ID is generated when a record is created and remains stable through editing; copying a flow creates a new ID. Desktop paste retains the original timestamp; Android Duplicate uses the current time.
 
 Multiple selected flow rows can be copied, pasted, or deleted together. Each pasted row receives a fresh ID; the whole paste or deletion is one transaction and one session undo action. Editing the top form or an inline cell changes only the active row. Equal full sort keys retain their current view order; exact copies are placed after their sources within that order for the session. No ordering field is added to records. The row stays in place while its fields are being edited. On leaving the row, sorting resumes and keeps the selection visible; a row that no longer matches the filters is then hidden with feedback.
 
@@ -63,7 +63,7 @@ A negative `q` reverses the effect while preserving the recorded account names: 
 
 Confirmed includes Complete flows. Including Pending also includes Pending; Including Planned adds Planned. Canceled contributes nothing. Graphs create separate plots for different units, and a combined line sums selected accounts only within one unit. An unknown starting balance prevents a trustworthy line for that pair; it is not silently treated as zero.
 
-Accounts calculates both displayed balances at its **As of** date/time, initially the current timestamp. The displayed instant stays fixed until edited; a blank value or `Now` resolves to the current timestamp on Enter or when leaving the field. An explicit future timestamp includes eligible flows through that instant. This is a session view setting, not a field in an account or flow record.
+Accounts calculates both displayed balances at its **As of** date/time. It follows the current time on refresh until the user enters an explicit timestamp, which stays fixed for the session. Clearing it resumes the clock. An explicit future timestamp includes eligible flows through that instant. This is a session view setting, not a field in an account or flow record.
 
 ## SQLite
 
@@ -80,7 +80,7 @@ Accounts calculates both displayed balances at its **As of** date/time, initiall
 | `audit` | Before/after record of saved changes. |
 | `account_positions` | Initial map coordinates, keyed by account identity. |
 | `unit_map_positions` | Saved map coordinates, keyed by account and selected unit set. |
-| `graph_starts` | Remembered graph start, keyed by the selected set of account identities. |
+| `graph_starts` | Stored graph-start metadata; current view preferences are device-local. |
 
 `Repository.save_flow` validates and writes a flow, its endpoint/unit entries, tags, and audit entry in one SQLite transaction. Failed writes roll back together. Session undo/redo can restore record and view changes but is not a permanent history of UI actions. The audit table preserves saved record changes.
 
@@ -90,8 +90,10 @@ CSV/JSON import requires units. The preview distinguishes new records, duplicate
 
 The Experimental tab reads matching saved flows and animates them without changing flow records. Dropping a node saves positions for the selected unit set in the same database; session undo/redo saves the restored layout too. Unit sets use sorted, unique, case-sensitive unit names encoded as JSON, so order and duplicates do not change their identity. An unarranged set starts from the initial account positions. Existing files gain the layout table automatically without changing their records or shared history.
 
-Coordinates are normalized to the map dimensions and can extend outside the original canvas. New accounts receive an automatic position; date, status, and ledger filters do not discard the saved arrangement. Zoom, playback, and filter settings remain session-only. Database backup and restore include all layouts, and paired devices synchronize layout edits. Update all paired devices before saving these layouts.
+Coordinates are normalized to the map dimensions and can extend outside the original canvas. New accounts receive an automatic position; date, status, and ledger filters do not discard the saved arrangement. Database backup and restore include all layouts, and paired devices synchronize layout edits.
 
-Android graphs remember an entered starting date/time for each unordered set of account keys, independently of selected units. This metadata stays in the database and synchronizes like other saved changes. Fit, pan, and zoom do not overwrite it. The ending date defaults to the present, and the last selected account/unit pairs are a device-local preference. Desktop peers preserve and relay graph starts without changing their graph controls.
+Graph view preferences are local to each device and file, keyed by an unordered set of account/unit pairs. They contain the displayed start and end, balance basis, and combined setting; pan and zoom update the displayed dates. Present keeps the ending time live. Fit is an action, not a saved mode. Each device also remembers its last selection. Existing stored graph-start metadata remains intact but does not override these view settings.
+
+Experimental keeps local preferences per file and unordered unit set: displayed dates, basis, speed, camera, and playback position. It reopens paused. Desktop stores these view preferences in the existing device catalog; Android uses its existing app preferences. Neither changes shared records or shared node positions.
 
 Negative pulses move in the reverse direction and use absolute magnitude for sizing; zero events use stationary hollow markers. Account hover balances come from all eligible saved flows at the selected time; its displayed In/Out totals use only flows selected for the animation, with actual transfer direction and nonnegative magnitudes.

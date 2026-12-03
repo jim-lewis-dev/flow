@@ -21,11 +21,11 @@ run(fs.readFileSync(path.join(__dirname,'../android/app/src/main/assets/app.js')
   node('f-amount').value='3';document.activeElement=node('f-amount');
   run(`state.flows[0]={...state.flows[0],units:'liters',notes:'received',edit_revision:{...state.flows[0].edit_revision,amount:'remote',units:'remote',notes:'remote'}};
        refreshOpenEditors();`);
-  assert.equal(node('f-amount').value,'3');assert.equal(node('f-units').value,'kg');
+  assert.equal(node('f-amount').value,'3');assert.equal(node('f-units').value,'liters');
   assert.equal(node('f-notes').value,'received');
   await run("commitField('amount')");
   const flow=calls.at(-1);assert.equal(flow.action,'update_flow');assert.equal(flow.args.revision.amount,'original');
-  assert.equal(flow.args.revision.notes,'remote');assert.deepEqual(flow.args.flow,{flow_id:'id',amount:'3'});
+  assert.equal(flow.args.revision.units,'remote');assert.equal(flow.args.revision.notes,'remote');assert.deepEqual(flow.args.flow,{flow_id:'id',amount:'3'});
   run(`state.accounts=[{name:'A',units:'kg',opening_at:'2026-01-01 00:00:00',opening_amount:'10',
                      edit_revision:{dataset:'shared',row:'A kg',__row__:'',opening_amount:'old'}}];openAnchor(state.accounts[0]);`);
   node('anchor-amount').value='15';document.activeElement=node('anchor-amount');
@@ -35,5 +35,5 @@ run(fs.readFileSync(path.join(__dirname,'../android/app/src/main/assets/app.js')
   const anchor=calls.at(-1);assert.equal(anchor.action,'save_anchor');
   assert.equal(anchor.args.revision.opening_amount,'old');assert.equal(anchor.args.revision.opening_at,'new');
   assert.equal(anchor.args.opening_amount,'15');assert.deepEqual(anchor.args.baseline,{opening_amount:'10'});
-  console.log('Phone form refresh, retained quantity/unit and submitted field revisions passed.');
+  console.log('Phone form refresh, independent amount/unit and submitted field revisions passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

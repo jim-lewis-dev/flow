@@ -36,6 +36,7 @@ from .units import decimal_places, format_display
 from .table_columns import ColumnDrag, displayed_columns, sort_rows, enable_column_sort
 from .table_selection import enable_multi_selection
 from .filenames import file_location
+from .view_preferences import ViewPreferences
 
 BG = "#f2f5f2"
 CARD = "#ffffff"
@@ -81,6 +82,7 @@ class FlowApp(tk.Tk):
         # interpreter only; leave the desktop's sound settings alone.
         self.tk.eval("proc bell {args} {}")
         self.repo = repo
+        self.view_preferences = ViewPreferences(repo.path)
         self.history = SessionHistory(repo)
         self._committing = False
         self._loading = False
@@ -387,7 +389,7 @@ class FlowApp(tk.Tk):
         view.register("sort", self._ledger_sort_state, self._put_sort)
         view.register("account_sort", lambda: (self.account_sort_column, self.account_sort_reverse),
                       self._put_account_sort)
-        view.register("account_as_of", self.account_as_of.get, self._put_account_as_of)
+        view.register("account_as_of", lambda: (self.account_as_of.get(), self._account_as_of_live), self._put_account_as_of)
         view.watch_entry(self.account_as_of_picker.entry)
         self.account_as_of.trace_add("write", self._account_as_of_changed)
         for key, tree in (("ledger", self.ledger), ("accounts", self.accounts_tree)):
@@ -941,6 +943,7 @@ class FlowApp(tk.Tk):
 
     def request_close(self):
         if self._confirm_changes("flow") and self._confirm_changes("account"):
+            self._remember_graph_view()
             self.sync_controller.close()
             self.experimental.close()
             self._close_popups()
@@ -962,6 +965,8 @@ class FlowApp(tk.Tk):
                 else:
                     self.account_cell_editor.close(commit=False)
                 self._active_edit = None
+            if old_view == "charts":
+                self._remember_graph_view()
             if old_view == "experimental":
                 self.experimental.pause()
                 self.experimental.hide_hover()
@@ -1216,15 +1221,14 @@ class FlowApp(tk.Tk):
         ttk.Label(primary, text="Search", style="CardMuted.TLabel").grid(row=0, column=0, padx=(0, 8))
         self.search_entry = ttk.Entry(primary, textvariable=self.search_var, width=12)
         self.search_entry.grid(row=0, column=1, sticky="ew")
+        primary.columnconfigure(1, weight=1)
         for col, key, label, values in ((2, "From", "From", ()),
                                         (3, "To", "To", ()),
                                         (4, "Status", "Status", ()),
                                         (5, "Category", "Categories", ()),
                                         (6, "Tag", "Tags", ()),
                                         (7, "Units", "Units", ())):
-            # Let wider captions (especially Categories) retain their space.
-            # Each filter still shares any spare width with its neighbours.
-            primary.columnconfigure(col, weight=1)
+            # Filters use their natural width; spare space belongs to Search.
             choice = CheckFilter(primary, label=label, values=values,
                                  all_label=f"{label}: All",
                                  case_sensitive=key in ("Status", "Units"),
@@ -1235,22 +1239,17 @@ class FlowApp(tk.Tk):
             choice.button.configure(width=1)
             choice.grid(row=0, column=col, sticky="ew", padx=(8, 0))
             self.ledger_filters[key] = choice
-        ttk.Button(primary, text="Dates...", width=6, style="Small.TButton", command=self.edit_date_filters).grid(row=0, column=8, padx=(8, 0))
-        self.reset_filters_button = ttk.Button(primary, text="Reset", width=5, style="Small.TButton",
+        ttk.Button(primary, text="Dates", width=5, command=self.edit_date_filters).grid(row=0, column=8, padx=(8, 0))
+        self.reset_filters_button = ttk.Button(primary, text="Reset", width=5,
                                                command=self.reset_ledger_filters)
         self.reset_filters_button.grid(row=0, column=9, padx=(6, 0))
-        self.date_filter_label = ttk.Label(top, text="All Dates", style="CardMuted.TLabel")
-        self.date_filter_label.grid(row=0, column=2, sticky="e", padx=(16, 0))
         def fit_ledger_header(event=None):
-            # Keep full-sized controls on small screens or with a long date range.
-            compact = (top.winfo_width() >= ledger_title.winfo_reqwidth() +
-                       primary.winfo_reqwidth() + self.date_filter_label.winfo_reqwidth() + 32)
+            compact = top.winfo_width() >= ledger_title.winfo_reqwidth() + primary.winfo_reqwidth() + 16
             if compact:
                 primary.grid_configure(row=0, column=1, columnspan=1, pady=0)
             else:
-                primary.grid_configure(row=1, column=0, columnspan=3, pady=(12, 0))
+                primary.grid_configure(row=1, column=0, columnspan=2, pady=(12, 0))
         top.bind("<Configure>", fit_ledger_header)
-        self.date_filter_label.bind("<Configure>", fit_ledger_header)
         tree_box = ttk.Frame(ledger_card, style="Card.TFrame")
         tree_box.grid(row=1, column=0, sticky="nsew")
         tree_box.rowconfigure(0, weight=1)
@@ -1981,7 +1980,6 @@ class FlowApp(tk.Tk):
                 self.status_message.set("Updated flow | Hidden by current filters")
         self._sync_flow_draft()
         self.metric_vars[2].set(str(len(flows)))
-        self.date_filter_label.configure(text=(self.filter_start.get() or "Any Start") + " -> " + (self.filter_end.get() or "Any End") if date_start or date_end else "All Dates")
         self.report_rows = [flow for flow in flows if flow["status"] != "Canceled"]
         for index, status in enumerate(("Complete", "Pending")):
             self.metric_vars[index].set(str(sum(f["status"] == status for f in self.report_rows)))
@@ -2138,7 +2136,10 @@ class FlowApp(tk.Tk):
         ttk.Label(top, text="Accounts", style="Section.TLabel").pack(side="left")
         self.account_summary = tk.StringVar(self)
         ttk.Label(top, textvariable=self.account_summary, style="CardMuted.TLabel").pack(side="left", padx=14)
+        self._account_as_of_live = True
+        self._setting_account_as_of = False
         self.account_as_of = tk.StringVar(self, self._now())
+        self._account_as_of_display = self.account_as_of.get()
         self._account_as_of_pending = None
         self.account_as_of_picker = CalendarEntry(top, variable=self.account_as_of,
             width=28, on_select=self._apply_account_as_of, style="Card.TFrame")
@@ -2181,8 +2182,10 @@ class FlowApp(tk.Tk):
         ttk.Label(card, text="Click a row | Double-click Starting Balance or Starting Date | Changes save automatically", style="CardMuted.TLabel").grid(row=3, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
     def _account_as_of_changed(self, *args):
-        if self._loading or self._committing or self.view_history.depth:
+        if self._setting_account_as_of or self._loading or self._committing or self.view_history.depth:
             return
+        value = self.account_as_of.get().strip()
+        self._account_as_of_live = not value or value.casefold() == "now"
         if self._account_as_of_pending is not None:
             self.after_cancel(self._account_as_of_pending)
         self._account_as_of_pending = self.after(140, self._apply_account_as_of)
@@ -2198,21 +2201,34 @@ class FlowApp(tk.Tk):
             # entry while the user is clearing or typing it.
             with self.view_history.suspended():
                 self.account_as_of.set(self._now())
+                self._account_as_of_display = self.account_as_of.get()
         self.refresh_accounts()
         if hasattr(self, "view_history"):
             self.view_history.record("account_as_of", "Accounts As of", merge="typing")
         if event is not None and event.type == tk.EventType.KeyPress:
             return "break"
 
-    def _put_account_as_of(self, value):
+    def _put_account_as_of(self, state):
+        value, self._account_as_of_live = state
         if self._account_as_of_pending is not None:
             self.after_cancel(self._account_as_of_pending)
             self._account_as_of_pending = None
         self.account_as_of.set(value)
+        self._account_as_of_display = value
         self.refresh_accounts()
 
     def _account_balance_time(self):
         value = self.account_as_of.get().strip()
+        if self._account_as_of_live:
+            at = self._now()
+            if self.focus_get() is not self.account_as_of_picker.entry or value == self._account_as_of_display:
+                self._setting_account_as_of = True
+                try:
+                    self.account_as_of.set(at)
+                    self._account_as_of_display = at
+                finally:
+                    self._setting_account_as_of = False
+            return at
         return self._now() if not value or value.casefold() == "now" else normalize_date(value)
 
     def _starting_balance_focus(self, event):
@@ -2515,6 +2531,8 @@ class FlowApp(tk.Tk):
         self.chart_start = tk.StringVar(self, "")
         self.chart_end = tk.StringVar(self, "")
         self._chart_auto_dates = True
+        self._chart_preference_key = None
+        self._chart_saved_limits = None
         self._chart_setting_dates = False
         self._chart_restoring = False
         self._chart_redraw_pending = None
@@ -2633,6 +2651,54 @@ class FlowApp(tk.Tk):
         self.chart_end.set(end)
         self.chart_combined.set(combined)
 
+    def _remember_graph_view(self):
+        if self._chart_restoring or self._chart_setting_dates or self._chart_rendered_controls is None:
+            return
+        pairs, basis, start, end, combined = self._graph_controls()
+        try:
+            if not pairs:
+                self.view_preferences.save("graphs", "last", [])
+                return
+            if set(pairs) != set(self._chart_rendered_controls[0]):
+                return
+            normalize_graph_date(start)
+            if end.casefold() != "present":
+                normalize_graph_date(end)
+            key = ViewPreferences.selection(pairs)
+            self.view_preferences.save("graphs", key, {
+                "start": start, "end": end, "basis": basis, "combined": combined,
+                "limits": [[unit, list(ax.get_xlim()), list(ax.get_ylim())]
+                           for unit, ax in self.chart_axes.items()]
+            })
+            self.view_preferences.save("graphs", "last", pairs)
+            self._chart_preference_key = key
+        except ValueError:
+            pass  # Incomplete input does not replace the last usable view.
+        except (sqlite3.Error, OSError) as exc:
+            self.status_message.set(f"Could not remember graph view: {exc}")
+
+    def _restore_graph_view(self):
+        pairs = self._graph_controls()[0]
+        key = ViewPreferences.selection(pairs)
+        if key == self._chart_preference_key:
+            return
+        self._chart_preference_key = key
+        saved = self.view_preferences.load("graphs", key)
+        self._chart_saved_limits = None
+        if not isinstance(saved, dict):
+            self._chart_auto_dates = True
+            return
+        self._chart_setting_dates = True
+        try:
+            self.chart_start.set(saved["start"])
+            self.chart_end.set(saved["end"])
+            self.chart_basis.set(saved.get("basis", "Confirmed"))
+            self.chart_combined.set(bool(saved.get("combined", False)))
+            self._chart_auto_dates = False
+            self._chart_saved_limits = saved.get("limits")
+        finally:
+            self._chart_setting_dates = False
+
     def _graph_state(self):
         visible = tuple(((line.get_label(), self.chart_line_units[line]), line.get_visible())
                         for line in self.chart_series)
@@ -2664,6 +2730,7 @@ class FlowApp(tk.Tk):
             self.canvas.draw_idle()
         finally:
             self._chart_restoring = False
+        self._remember_graph_view()
 
     def _fit_chart_dates(self):
         """Use the selected accounts' anchors and eligible flow instants."""
@@ -2698,6 +2765,7 @@ class FlowApp(tk.Tk):
         self._fit_chart_dates()
         self.draw_chart(remember=False)
         self.view_history.record("graph", "Fit graph dates", before=before)
+        self._remember_graph_view()
 
     def _graph_setting_changed(self, key):
         if self._chart_setting_dates or self._chart_restoring or self.view_history.depth:
@@ -2719,6 +2787,7 @@ class FlowApp(tk.Tk):
             self._fit_chart_dates()
         self.draw_chart(remember=False)
         self.view_history.record("graph", "Graph settings", merge=key, before=before)
+        self._remember_graph_view()
 
     def _finish_graph_date(self, key, event=None):
         """Format completed input; redraws must never rewrite active typing."""
@@ -2729,7 +2798,7 @@ class FlowApp(tk.Tk):
             self._chart_redraw_pending = None
         variable = self.chart_start if key == "start" else self.chart_end
         try:
-            value = normalize_graph_date(variable.get())
+            value = "Present" if key == "end" and variable.get().strip().casefold() == "present" else normalize_graph_date(variable.get())
         except ValueError:
             pass  # Keep invalid text so the graph's inline error can explain it.
         else:
@@ -2745,7 +2814,7 @@ class FlowApp(tk.Tk):
             def canonical(values):
                 pairs, basis, start, end, combined = values
                 return (pairs, basis, normalize_graph_date(start),
-                        normalize_graph_date(end), combined)
+                        ("Present" if end.casefold() == "present" else normalize_graph_date(end)), combined)
             try:
                 same_range = (self._chart_rendered_controls is not None
                               and canonical(controls) == canonical(self._chart_rendered_controls)
@@ -2762,6 +2831,7 @@ class FlowApp(tk.Tk):
             return "break"
 
     def _graph_accounts_changed(self, event=None):
+        self._restore_graph_view()
         if hasattr(self, "view_history"):
             self._apply_graph_settings("accounts")
 
@@ -2792,20 +2862,36 @@ class FlowApp(tk.Tk):
 
     def _record_chart_limits(self):
         self._chart_limit_pending = None
+        from matplotlib.dates import num2date
+        self._chart_setting_dates = True
+        try:
+            low, high = self.axes.get_xlim()
+            self.chart_start.set(num2date(low).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S"))
+            self.chart_end.set(num2date(high).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S"))
+            self._chart_auto_dates = False
+        finally:
+            self._chart_setting_dates = False
+        self._chart_rendered_controls = self._graph_controls()
         self.view_history.record("graph", "Pan or zoom graph", merge="limits")
+        self._remember_graph_view()
 
     def refresh_chart_accounts(self):
         if not hasattr(self, "chart_accounts"):
             return
         selected = {self.chart_account_pairs[i] for i in self.chart_accounts.curselection()}
         initial = self.chart_accounts.size() == 0
+        saved = self.view_preferences.load("graphs", "last") if initial else None
+        if saved is not None:
+            selected = {tuple(pair) for pair in saved}
         accounts = self.repo.list_accounts(referenced_only=True)
         self.chart_accounts.delete(0, "end")
         self.chart_account_pairs = [(account["name"], account["units"]) for account in accounts]
         for index, pair in enumerate(self.chart_account_pairs):
             self.chart_accounts.insert("end", pair[0] + " | " + pair[1])
-            if pair in selected or (initial and index == 0):
+            if pair in selected or (initial and saved is None and index == 0):
                 self.chart_accounts.selection_set(index)
+        if initial:
+            self._restore_graph_view()
         if hasattr(self, "view_history"):
             self.view_history.remember("graph")
 
@@ -2821,6 +2907,15 @@ class FlowApp(tk.Tk):
                 self.view_history.remember("graph")
         else:
             self._draw_chart()
+        if self._chart_saved_limits:
+            limits, self._chart_saved_limits = self._chart_saved_limits, None
+            for unit, xlim, ylim in limits:
+                axes = self.chart_axes.get(unit)
+                if axes is not None:
+                    with self.view_history.suspended():
+                        if self.chart_end.get().casefold() != "present":
+                            axes.set_xlim(xlim)
+                        axes.set_ylim(ylim)
         self._chart_rendered_controls = self._graph_controls()
         if remember and hasattr(self, "view_history"):
             self.view_history.remember("graph")
@@ -2846,6 +2941,8 @@ class FlowApp(tk.Tk):
             for label, variable in (("From", self.chart_start), ("Through", self.chart_end)):
                 try:
                     raw = variable.get() or (datetime.now().date().isoformat() if not selected else "")
+                    if label == "Through" and raw.casefold() == "present":
+                        raw = self._now()
                     normalized.append(normalize_graph_date(raw))
                 except ValueError as exc:
                     raise ValueError(f"{label}: invalid date {variable.get()!r}. Use YYYY-MM-DD; time is optional.") from exc

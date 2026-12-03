@@ -166,6 +166,33 @@ size(card, 780, 230); renderer.repaint();
 xLabels = [...card.svg.querySelectorAll('text[data-time]')];
 assert(xLabels.length >= 4 && xLabels.length <= 14, 'Long ranges use bounded calendar ticks');
 for (const label of xLabels) assert.equal(new Date(Number(label.getAttribute('data-time'))).getDate(), 1, 'Monthly ticks align to local month boundaries');
+
+// Each unit has its own fullscreen control; expanding one never shows the others.
+renderer.setExpanded(false);
+renderer.setData({...data,series:[data.series[0],{...data.series[0],name:'Water',units:'L'}]});
+assert.equal(renderer.cards.length,2);
+assert.equal(container.querySelectorAll('.graph-fullscreen').length,2);
+for(const item of renderer.cards)size(item);
+renderer.repaint();container.scrollTop=0;
+const initialDates={...renderer.viewport},notifyCount=committed.length;
+pointer(renderer.cards[0],'down',1,200,200);
+pointer(renderer.cards[0],'move',1,202,110);
+pointer(renderer.cards[0],'up',1,202,110);
+assert.equal(container.scrollTop,90,'Vertical swipes scroll between complete unit charts');
+assert.equal(renderer.viewport.low,initialDates.low,'Scrolling cards does not pan their dates');
+assert.equal(committed.length,notifyCount,'Scrolling does not replace the remembered date view');
+
+container.scrollTop=340;
+renderer.onExpand=unit=>renderer.setExpanded(unit);
+renderer.cards[1].expand.onclick();
+assert.equal(renderer.expandedUnit,'L');
+assert.equal(renderer.cards[0].card.hidden,true);
+assert.equal(renderer.cards[1].card.hidden,false);
+assert.equal(container.scrollTop,0);
+assert.equal(renderer.cards[1].expand.getAttribute('aria-label'),'Exit fullscreen');
+renderer.cards[1].expand.onclick();
+assert.equal(renderer.cards.every(item=>!item.card.hidden),true);
+assert.equal(container.scrollTop,340,'Collapse returns to the same scroll position');
 renderer.destroy();
 assert.equal(container.children.length, 0);
 console.log('Graph coordinates, precise ticks, touch pan/pinch, anchored zoom, responsive sizing and visible-range padding passed.');

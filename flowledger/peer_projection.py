@@ -1,7 +1,7 @@
 """Deterministic latest-edit-wins projection of immutable peer events.
 
 A stamp orders actual edits to each logical field, never entire row snapshots.
-Quantity/unit, map coordinates and each ordered tag list are atomic groups.
+Map coordinates and each ordered tag list are atomic groups.
 """
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ def _digest(value):
 def _groups(table):
     fields = list(_COLUMNS[table][_KEY_LENGTH[table]:])
     groups = []
-    # The magnitude has no meaning without its unit. A point is one position.
-    for group in (('amount', 'units'), ('x', 'y')):
+    # A point is one position; Amount and Units are independent fields.
+    for group in (('x', 'y'),):
         if all(field in fields for field in group):
             groups.append(group)
             fields = [f for f in fields if f not in group]

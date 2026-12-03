@@ -12,8 +12,8 @@ const filterDefs=[['from_account','From','accounts'],['to_account','To','account
 const filters=Object.fromEntries(filterDefs.map(([k])=>[k,new Set()]));
 let state=null, page='flows', editing=null, draft=null, formTail=Promise.resolve(true), submitted='', pickerConfig=null, anchorRecord=null, adding=false, formGeneration=0, fileBusy=false;
 let editorBase=null, anchorBase=null, flowRevision=null, anchorRevision=null, draftDefaults=null;
-// Refresh tokens only for values the form actually redisplayed. A pending
-// amount still belongs to its original unit, even if the network refreshed.
+// Refresh tokens only for values the form actually redisplayed. Each editable
+// field retains its own revision while a local change is pending.
 function advanceRevision(previous,next,shown,all=false){
   if(all)return next?{...next}:null;
   if(!previous||!next||previous.dataset!==next.dataset||previous.row!==next.row||previous.__row__!==next.__row__)return previous;
@@ -58,22 +58,54 @@ function plain(record){return Object.fromEntries(fields.map(f=>[f,record[f]??(f=
 function accept(result){if(result.state){state=result.state;refreshOpenEditors();render();}return result;}
 async function act(action,args={}){try{return accept(await api(action,args));}catch(e){notice(e.message,true);throw e;}}
 function bind(id,event,fn){$(id).addEventListener(event,e=>Promise.resolve(fn(e)).catch(()=>{}));}
-// Calendar and typing share the same field and the same commit path.
+// Calendar and typing share the same field and the same final commit path.
+let timeChoice=null;
+function cancelTimePicker(){timeChoice=null;$('time-picker').close();}
+function chooseTime(input,date){
+  const match=input.value.trim().match(/[ T](\d{1,2})(?::(\d{1,2}))?(?::(\d{1,2}))?$/);
+  const fallback=/^\d{4}/.test(input.value.trim())?['0','0','0']:localNow().slice(11).split(':');
+  const values=match?[match[1],match[2]||'0',match[3]||'0']:fallback;
+  timeChoice={input,date,dataset:state?.dataset,generation:formGeneration};
+  for(const [i,id] of ['time-hour','time-minute','time-second'].entries())$(id).value=values[i].padStart(2,'0');
+  $('time-date').textContent=date;setError('time-error','');$('time-picker').showModal();
+}
+function setTimePicker(){
+  if(!timeChoice)return;
+  const values=['time-hour','time-minute','time-second'].map(id=>$(id).value.trim());
+  if(values.some((value,i)=>!/^\d{1,2}$/.test(value)||Number(value)>(i?59:23))){setError('time-error','Use hours 0-23 and minutes and seconds 0-59.');return;}
+  const choice=timeChoice;
+  cancelTimePicker();
+  if(choice.dataset!==state?.dataset||choice.generation!==formGeneration)return;
+  choice.input.value=choice.date+' '+values.map(value=>value.padStart(2,'0')).join(':');
+  choice.input.dispatchEvent(new Event('input',{bubbles:true}));
+  choice.input.dispatchEvent(new Event('change',{bubbles:true}));
+}
+bind('time-cancel','click',cancelTimePicker);bind('time-set','click',setTimePicker);
+$('time-picker').addEventListener('cancel',event=>{event.preventDefault();cancelTimePicker();});
+for(const id of ['time-hour','time-minute','time-second']){
+  bind(id,'focus',()=>$(id).select());
+  bind(id,'keydown',event=>{if(event.key==='Enter'){event.preventDefault();setTimePicker();}});
+}
 function connectCalendar(id, calendarId=id+'-calendar') {
   const input=$(id), calendar=$(calendarId);
   const seed=()=>{
     const match=input.value.trim().match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?:[ T]|$)/);
-    calendar.value=match?`${match[1]}-${(match[2]||'1').padStart(2,'0')}-${(match[3]||'1').padStart(2,'0')}`:'';
+    return match?`${match[1]}-${(match[2]||'1').padStart(2,'0')}-${(match[3]||'1').padStart(2,'0')}`:localNow().slice(0,10);
   };
-  calendar.addEventListener('pointerdown',seed);
-  calendar.addEventListener('focus',seed);
-  calendar.addEventListener('change',()=>{
-    if(!calendar.value)return;
-    const time=input.value.trim().match(/[ T].*$/)?.[0]||'';
-    input.value=calendar.value+time;
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    input.dispatchEvent(new Event('change',{bubbles:true}));
-  });
+  if(window.FlowNative){
+    // A native picker reports Set even when the same date was chosen, so its
+    // time can still be changed. An HTML date change event does not do that.
+    calendar.type='button';
+    calendar.addEventListener('click',async()=>{
+      const dataset=state?.dataset,generation=formGeneration;
+      try{const result=await api('pick_date',{date:seed()});if(!result.canceled&&result.date&&dataset===state?.dataset&&generation===formGeneration)chooseTime(input,result.date);}
+      catch(error){notice(error.message,true);}
+    });
+  }else{
+    calendar.addEventListener('pointerdown',()=>{calendar.value=seed();});
+    calendar.addEventListener('focus',()=>{calendar.value=seed();});
+    calendar.addEventListener('change',()=>{if(calendar.value)chooseTime(input,calendar.value);});
+  }
 }
 function bindDateInput(id, commit, report=message=>notice(message,true)) {
   const input=$(id);
@@ -260,13 +292,13 @@ function renderFiles(){
 }
 async function switchDataset(action,args={}){return fileAction(action,args);}
 function resetView(){editorBase=null;anchorBase=null;queuedFlowFields.clear();queuedAnchorFields.clear();experimental.reset();formGeneration++;draft=null;draftDefaults=null;editing=null;submitted='';$('search').value='';Object.values(filters).forEach(s=>s.clear());resetGraphs();}
-function navigate(next){if(state&&!state.dataset)next='files';if(next!=='graphs'&&graphExpanded)setGraphExpanded(false);if(next!=='files')nearbyStop();page=next;document.querySelectorAll('.page').forEach(n=>n.classList.toggle('active',n.id===page));document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('active',n.dataset.page===page));window.scrollTo(0,0);if(page==='graphs')loadGraph();experimental.setActive(page==='experimental');}
+function navigate(next){if(state&&!state.dataset)next='files';if(next!=='graphs'&&graphExpanded)setGraphExpanded(false);if(next!=='files')nearbyStop();page=next;document.querySelectorAll('.page').forEach(n=>n.classList.toggle('active',n.id===page));document.querySelectorAll('[data-page]').forEach(n=>n.classList.toggle('active',n.dataset.page===page));window.scrollTo(0,0);if(page==='graphs')loadGraph();if(page==='accounts')act('view').catch(()=>{});experimental.setActive(page==='experimental');}
 document.querySelectorAll('[data-page]').forEach(n=>n.onclick=()=>navigate(n.dataset.page));
 
 function formData(){const d=Object.fromEntries(fields.map(f=>[f,$('f-'+f).value]));d.tags=d.tags.split(',').map(s=>s.trim()).filter(Boolean);if(editing)d.flow_id=editing;return d;}
 function updateHint(){const data=formData();$('clear-flow').disabled=adding||(!editing&&!draftChanged(data));const missing=hint(data);$('required-hint').textContent=editing?'Edits save automatically.':missing||'Ready to add';$('flow-buttons').hidden=!!editing;$('add-flow').disabled=adding||!!editing||!!missing;$('existing-actions').hidden=!editing;}
 function fillForm(data){flowChoices.close();for(const f of fields)$('f-'+f).value=f==='tags'?data.tags.join(', '):data[f]??'';$('f-calendar').value=data.date.slice(0,10);updateHint();}
-function openEditor(record=null){if(!state?.dataset)return;formGeneration++;editing=record?.flow_id||null;editorBase=record?plain(record):null;flowRevision=record?.edit_revision||null;queuedFlowFields.clear();const data=record?plain(record):(draft||newDraft());fillForm(data);submitted=editing?JSON.stringify(data):'';$('editor-title').textContent=editing?'Edit Flow':'Add Flow';setError('form-error','');$('editor').showModal();$('editor').querySelector('.sheet-body').scrollTop=0;}
+function openEditor(record=null){if(!state?.dataset)return;formGeneration++;formTail=Promise.resolve(true);editing=record?.flow_id||null;editorBase=record?plain(record):null;flowRevision=record?.edit_revision||null;queuedFlowFields.clear();const data=record?plain(record):(draft||newDraft());fillForm(data);submitted=editing?JSON.stringify(data):'';$('editor-title').textContent=editing?'Edit Flow':'Add Flow';setError('form-error','');$('editor').showModal();$('editor').querySelector('.sheet-body').scrollTop=0;}
 function stash(){if(!editing){const data=formData();draft=draftChanged(data)?data:null;}updateHint();}
 function commitField(field=null){
   if(!editing){stash();
@@ -313,7 +345,7 @@ for(const f of fields){
   $('f-'+f).addEventListener('change',()=>commitField(f));
   $('f-'+f).addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&f!=='notes'){e.preventDefault();commitField(f);$('f-'+fields[Math.min(fields.indexOf(f)+1,fields.length-1)]).focus();}});
 }
-async function closeEditor(){flowChoices.close();if(await commitField())$('editor').close();}
+async function closeEditor(){flowChoices.close();const saved=await commitField();const error=$('form-error').textContent;$('editor').close();if(!saved)notice(error||'Changes were not saved. Reopen the flow to edit.',true);}
 bind('editor-close','click',closeEditor);
 $('editor').addEventListener('cancel',event=>{event.preventDefault();closeEditor();});
 connectCalendar('f-date','f-calendar');
@@ -333,8 +365,9 @@ bind('picker-search','input',renderPicker);bind('picker-done','click',()=>$('pic
 bind('search','input',renderFlows);bind('reset','click',()=>{$('search').value='';Object.values(filters).forEach(s=>s.clear());renderFlows();});
 for(const action of ['undo','redo'])bind(action,'click',async()=>{await formTail;await act(action);});
 bindDateInput('as-of',()=>act('view',{as_of:$('as-of').value}));bind('basis','change',()=>act('view',{basis:$('basis').value}));
-function openAnchor(a){anchorRecord=a;anchorRevision=a.edit_revision||null;anchorBase={opening_at:a.opening_at,opening_amount:a.opening_amount??''};queuedAnchorFields.clear();$('anchor-title').textContent=`${a.name} / ${a.units}`;$('anchor-date').value=displayDate(a.opening_at);$('anchor-amount').value=a.opening_amount??'';setError('anchor-error','');$('anchor').showModal();}
-let anchorTail=Promise.resolve();
+let anchorClosed=null;
+function openAnchor(a,onClose=null){anchorClosed=onClose;anchorTail=Promise.resolve(true);$('anchor-cancel').hidden=!onClose;anchorRecord=a;anchorRevision=a.edit_revision||null;anchorBase={opening_at:a.opening_at,opening_amount:a.opening_amount??''};queuedAnchorFields.clear();$('anchor-title').textContent=`${a.name} / ${a.units}`;$('anchor-date').value=displayDate(a.opening_at);$('anchor-amount').value=a.opening_amount??'';setError('anchor-error','');$('anchor').showModal();}
+let anchorTail=Promise.resolve(true);
 function saveAnchor(){
   const a=anchorRecord;if(!a)return Promise.resolve(true);
   const input={opening_at:$('anchor-date').value,opening_amount:$('anchor-amount').value};
@@ -358,9 +391,8 @@ function refreshOpenEditors(){
     if(!record){setError('form-error','This flow was deleted on another device.');return;}
     const current=formData(), shown=[];
     const pending=f=>queuedFlowFields.has(f)||document.activeElement===$('f-'+f)||JSON.stringify(current[f])!==JSON.stringify(editorBase[f]);
-    const quantityPending=pending('amount')||pending('units');
     for(const f of fields){
-      if(pending(f)||(quantityPending&&(f==='amount'||f==='units')))continue;
+      if(pending(f))continue;
       $('f-'+f).value=f==='tags'?record[f].join(', '):record[f];editorBase[f]=record[f];shown.push(f);
     }
     flowRevision=advanceRevision(flowRevision,record.edit_revision,shown,shown.length===fields.length);
@@ -379,9 +411,12 @@ function refreshOpenEditors(){
     anchorRevision=advanceRevision(anchorRevision,account.edit_revision,shown,shown.length===2);
   }
 }
-async function closeAnchor(){if(await saveAnchor())$('anchor').close();}
+function finishAnchor(saved){const callback=anchorClosed;anchorClosed=null;$('anchor').close();callback?.(saved);}
+async function closeAnchor(){if(!await saveAnchor())return;if(anchorClosed){const current=state.accounts.find(a=>a.name===anchorRecord.name&&a.units===anchorRecord.units);if(current?.opening_amount==null){setError('anchor-error','Starting balance required.');return;}}finishAnchor(true);}
+async function cancelAnchor(){if(!anchorClosed)return closeAnchor();await anchorTail;finishAnchor(false);}
+bind('anchor-cancel','click',cancelAnchor);
 bindDateInput('anchor-date',saveAnchor,message=>setError('anchor-error',message));bind('anchor-amount','change',saveAnchor);bind('anchor-done','click',closeAnchor);
-$('anchor').addEventListener('cancel',event=>{event.preventDefault();closeAnchor();});
+$('anchor').addEventListener('cancel',event=>{event.preventDefault();cancelAnchor();});
 bind('anchor-amount','focus',()=>{const n=$('anchor-amount');n.setSelectionRange(n.value.length,n.value.length);});
 bind('new-file-toggle','click',()=>{const box=$('new-file-fields');box.hidden=!box.hidden;$('new-file-toggle').setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)$('new-dataset-name').focus();});
 bind('new-dataset','click',async()=>{try{await switchDataset('new_dataset',{name:$('new-dataset-name').value});$('new-dataset-name').value='';$('new-file-fields').hidden=true;$('new-file-toggle').setAttribute('aria-expanded','false');}catch(_){}});
@@ -389,7 +424,7 @@ bind('camp','click',async()=>{await switchDataset('camp');navigate('flows');});
 function fileControls(){peerControls();for(const id of ['open-file','new-file-toggle','new-dataset','camp','delete-file-yes','delete-file-no'])$(id).disabled=fileBusy;$('save-as').disabled=fileBusy||!state?.dataset;document.querySelectorAll('.dataset-item,.delete-dataset').forEach(n=>n.disabled=fileBusy);}
 async function fileAction(action,args={}){
   if(fileBusy)return {canceled:true};fileBusy=true;fileControls();
-  try{await formTail;await anchorTail;const choosing=!state?.dataset,r=await api(action,args);if(r.state){if(action!=='delete_dataset'||r.state.dataset!==state?.dataset)resetView();accept(r);if(choosing&&state.dataset)navigate('flows');notice(action==='delete_dataset'?'File deleted from this phone.':`Opened ${fileLabel(state.dataset_name||state.dataset)}`);}return r;}
+  try{await formTail;await anchorTail;await experimental.flushPreferences();const choosing=!state?.dataset,r=await api(action,args);if(r.state){if(action!=='delete_dataset'||r.state.dataset!==state?.dataset)resetView();accept(r);if(choosing&&state.dataset)navigate('flows');notice(action==='delete_dataset'?'File deleted from this phone.':`Opened ${fileLabel(state.dataset_name||state.dataset)}`);}return r;}
   catch(e){notice(e.message,true);throw e;}finally{fileBusy=false;fileControls();}
 }
 bind('delete-file-no','click',()=>{$('delete-file-confirm').close();deletingFile=null;});
@@ -398,19 +433,19 @@ bind('open-file','click',()=>fileAction('pick_open'));
 bind('save-as','click',()=>fileAction('save_as'));
 bind('retry-save','click',async()=>{await act('retry_save');notice('Saved to the selected file.');});
 
-// A graph's date preference is shared; the selected accounts belong to this phone.
-const graphPairKey=pairs=>JSON.stringify(pairs.map(p=>JSON.stringify(p)).sort());
+// Graph views belong to this device and file, keyed by account/unit pairs.
+const graphPairKey=pairs=>JSON.stringify([...new Set(pairs.map(p=>JSON.stringify(p)))].sort());
+let graphSettingsKey=null,graphSettingsLoad=null,graphSettingsSaved='',graphAnchorGeneration=0;
 function resetGraphs(){
-  graphGeneration++;graphDateGeneration++;graphPairs=[];graphInitialized=false;graphData=null;graphDataKey=null;
+  graphGeneration++;graphDateGeneration++;graphAnchorGeneration++;graphPairs=[];graphInitialized=false;graphData=null;graphDataKey=null;
+  graphSettingsKey=null;graphSettingsLoad=null;graphSettingsSaved='';
   graphView={start:null,end:null,fit:false};graphDateDirty.clear();graphInteracting=false;graphReload=false;
-  $('graph-start').value='';$('graph-end').value='Present';$('graph-combined').checked=false;
+  $('graph-start').value='';$('graph-end').value='Present';$('graph-combined').checked=false;$('graph-basis').value='Including Planned';
   setError('graph-error','');setGraphExpanded(false);graphChart?.destroy();graphChart=null;
 }
-function setGraphExpanded(expanded){
-  graphExpanded=expanded;document.body.classList.toggle('graph-expanded',expanded);
-  const button=$('graph-expand'),label=expanded?'Exit fullscreen':'Expand graph';
-  button.setAttribute('aria-label',label);button.title=label;button.setAttribute('aria-expanded',String(expanded));
-  graphChart?.setExpanded(expanded);graphChart?.resize();
+function setGraphExpanded(unit){
+  graphExpanded=!!unit;document.body.classList.toggle('graph-expanded',graphExpanded);
+  graphChart?.setExpanded(unit||null);graphChart?.resize();
 }
 function graphLabels(){
   const nodes=graphPairs.map(([account,unit])=>{
@@ -427,17 +462,59 @@ function saveGraphSelection(){
     if(state?.dataset===current)setError('graph-error',error.message);
   });
 }
+async function restoreGraphSettings(current,key){
+  const identity=JSON.stringify([current,key]);
+  if(graphSettingsKey!==identity){
+    graphSettingsKey=identity;graphSettingsSaved='';
+    graphView={start:null,end:null,fit:false};
+    $('graph-basis').value='Including Planned';$('graph-combined').checked=false;
+    const generation=graphDateGeneration;
+    graphSettingsLoad=api('view_preferences',{current,section:'graphs',key}).then(result=>{
+      if(graphSettingsKey!==identity||state?.dataset!==current||generation!==graphDateGeneration)return;
+      const value=result.value;
+      if(!value)return;
+      graphView={start:typeof value.start==='string'?value.start:null,end:typeof value.end==='string'?value.end:null,fit:false};
+      if(['Confirmed','Including Pending','Including Planned'].includes(value.basis))$('graph-basis').value=value.basis;
+      $('graph-combined').checked=value.combined===true;
+    });
+  }
+  await graphSettingsLoad;
+}
+function saveGraphSettings(){
+  if(!state?.dataset||!graphPairs.length||!graphView.start)return;
+  const current=state.dataset,key=graphPairKey(graphPairs),value={start:graphView.start,end:graphView.end,basis:$('graph-basis').value,combined:$('graph-combined').checked};
+  const signature=JSON.stringify([current,key,value]);
+  if(signature===graphSettingsSaved)return;
+  graphSettingsSaved=signature;
+  api('view_preferences',{current,section:'graphs',key,value}).catch(error=>{
+    if(graphSettingsSaved===signature)graphSettingsSaved='';
+    if(state?.dataset===current)setError('graph-error',error.message);
+  });
+}
+async function requestGraphAnchors(){
+  const current=state.dataset,selection=graphPairKey(graphPairs),generation=++graphAnchorGeneration;
+  for(const [name,units] of graphPairs){
+    if(state?.dataset!==current||selection!==graphPairKey(graphPairs)||generation!==graphAnchorGeneration)return;
+    const account=state.accounts.find(a=>a.name===name&&a.units===units);
+    if(account?.opening_amount===null||account?.opening_amount===undefined){
+      if(!account)return;
+      const saved=await new Promise(resolve=>openAnchor(account,resolve));
+      if(!saved)return;
+    }
+  }
+  if(state?.dataset===current&&selection===graphPairKey(graphPairs))loadGraph();
+}
 bind('graph-select','click',()=>{
   const choices=new Map(state.accounts.map(a=>[`${a.name} (${a.units})`,[a.name,a.units]]));
   const selected=new Set(graphPairs.map(p=>`${p[0]} (${p[1]})`));
   openPicker('Accounts and units',[...choices.keys()],selected,()=>{
     graphInitialized=true;graphPairs=[...selected].map(k=>choices.get(k));
-    graphDateGeneration++;graphDateDirty.clear();graphView={start:null,end:null,fit:false};
-    saveGraphSelection();loadGraph();
+    graphDateGeneration++;graphDateDirty.clear();
+    saveGraphSelection();loadGraph();requestGraphAnchors();
   });
 });
-bind('graph-basis','change',()=>loadGraph());
-bind('graph-combined','change',()=>loadGraph());
+bind('graph-basis','change',()=>{saveGraphSettings();return loadGraph();});
+bind('graph-combined','change',()=>{saveGraphSettings();return loadGraph();});
 for(const id of ['graph-start','graph-end']){
   connectCalendar(id);
   bind(id,'input',()=>{graphDateDirty.add(id);graphDateVersions.set(id,(graphDateVersions.get(id)||0)+1);});
@@ -451,60 +528,54 @@ for(const id of ['graph-start','graph-end']){
       if(id==='graph-start'&&!raw.trim())throw new Error('Enter a starting date and time.');
       const normalized=present?null:(await api('normalize_input',{field:'date',value:raw})).value;
       if(!isCurrent())return;
-      if(id==='graph-start'){
-        const result=await api('save_graph_start',{current,pairs:graphPairs.map(p=>[...p]),start:normalized});
-        if(!isCurrent())return;
-        graphView.start=null;graphView.fit=false;graphDateDirty.delete(id);$(id).value=normalized;
-        if(result.state)accept(result);else await loadGraph();
-      }else{
-        graphView.end=normalized;graphView.fit=false;graphDateDirty.delete(id);$(id).value=normalized||'Present';
-        await loadGraph();
-      }
+      graphView[id==='graph-start'?'start':'end']=normalized;graphView.fit=false;
+      graphDateDirty.delete(id);$(id).value=normalized||'Present';
+      await loadGraph();
     }catch(error){if(isCurrent())setError('graph-error',error.message);}
   });
 }
 bind('graph-reset','click',()=>{
   graphDateGeneration++;graphDateDirty.clear();graphView={start:null,end:null,fit:true};return loadGraph();
 });
-bind('graph-expand','click',()=>setGraphExpanded(!graphExpanded));
 async function loadGraph(){
   if(!state?.dataset)return;if(graphInteracting){graphReload=true;return;}const gen=++graphGeneration,current=state.dataset;
   if(!graphInitialized){graphPairs=Array.isArray(state.graph_selection)?state.graph_selection.map(p=>[...p]):[];graphInitialized=true;}
   const retained=graphPairs.filter(p=>state.accounts.some(a=>a.name===p[0]&&a.units===p[1]));
-  if(retained.length!==graphPairs.length){graphPairs=retained;graphView={start:null,end:null,fit:false};saveGraphSelection();}
-  graphLabels();
-  $('graph-expand').disabled=!graphPairs.length;$('graph-reset').disabled=!graphPairs.length;
-  if(!graphPairs.length){graphData=null;graphDataKey=null;graphChart?.destroy();graphChart=null;$('charts').replaceChildren(el('div','empty','Select accounts and units to graph their balances.'));setError('graph-error','');return;}
-  const args={pairs:graphPairs.map(p=>[...p]),basis:$('graph-basis').value,combined:$('graph-combined').checked};
-  const choiceKey=JSON.stringify([graphPairKey(graphPairs),args.basis,args.combined]);
-  if(graphView.fit)args.fit=true;
-  else{if(graphView.start)args.start=graphView.start;if(graphView.end)args.end=graphView.end;}
+  if(retained.length!==graphPairs.length){graphPairs=retained;saveGraphSelection();}
+  graphLabels();$('graph-reset').disabled=!graphPairs.length;
+  if(!graphPairs.length){graphData=null;graphDataKey=null;graphSettingsKey=null;setGraphExpanded(false);graphChart?.destroy();graphChart=null;$('charts').replaceChildren(el('div','empty','Select accounts and units to graph their balances.'));setError('graph-error','');return;}
   try{
-    const data=await api('graph',args);if(gen!==graphGeneration||state?.dataset!==current)return;
-    graphData=data;graphDataKey=choiceKey;
-    // Fit is a temporary explicit range, never a write to the shared preference.
-    if(graphView.fit)graphView={start:data.start,end:data.end,fit:false};
-    if(!graphDateDirty.has('graph-start')&&document.activeElement!==$('graph-start'))$('graph-start').value=data.start;
-    if(!graphDateDirty.has('graph-end')&&document.activeElement!==$('graph-end'))$('graph-end').value=graphView.end?data.end:'Present';
-    setError('graph-error','');drawGraphs();
-  }catch(error){if(gen===graphGeneration&&state?.dataset===current){
-    if(graphDataKey!==choiceKey){graphData=null;graphDataKey=null;graphChart?.destroy();graphChart=null;$('charts').replaceChildren();}
-    setError('graph-error',error.message);
-  }}
+    await restoreGraphSettings(current,graphPairKey(graphPairs));
+    if(gen!==graphGeneration||state?.dataset!==current)return;
+    const args={pairs:graphPairs.map(p=>[...p]),basis:$('graph-basis').value,combined:$('graph-combined').checked};
+    const choiceKey=JSON.stringify([graphPairKey(graphPairs),args.basis,args.combined]);
+    if(graphView.fit)args.fit=true;
+    else{if(graphView.start)args.start=graphView.start;if(graphView.end)args.end=graphView.end;}
+    try{
+      const data=await api('graph',args);if(gen!==graphGeneration||state?.dataset!==current)return;
+      graphData=data;graphDataKey=choiceKey;
+      graphView={start:data.start,end:graphView.fit||graphView.end?data.end:null,fit:false};
+      if(!graphDateDirty.has('graph-start')&&document.activeElement!==$('graph-start'))$('graph-start').value=data.start;
+      if(!graphDateDirty.has('graph-end')&&document.activeElement!==$('graph-end'))$('graph-end').value=graphView.end?data.end:'Present';
+      setError('graph-error','');drawGraphs();saveGraphSettings();
+    }catch(error){if(gen===graphGeneration&&state?.dataset===current){
+      if(graphDataKey!==choiceKey){graphData=null;graphDataKey=null;setGraphExpanded(false);graphChart?.destroy();graphChart=null;$('charts').replaceChildren();}
+      setError('graph-error',error.message);
+    }}
+  }catch(error){if(gen===graphGeneration&&state?.dataset===current)setError('graph-error',error.message);}
 }
 function drawGraphs(){
   if(!graphData)return;
   if(!graphChart){
-    graphChart=new window.FlowGraphs({container:$('charts'),onInteraction:active=>{
+    graphChart=new window.FlowGraphs({container:$('charts'),onExpand:setGraphExpanded,onInteraction:active=>{
       graphInteracting=active;
       if(active)graphGeneration++;
       else Promise.resolve().then(()=>{if(graphReload&&!graphInteracting){graphReload=false;loadGraph();}});
     },onViewport:range=>{
       graphReload=false;
       graphDateGeneration++;graphDateDirty.clear();graphView={start:range.start,end:range.end,fit:false};
-      $('graph-start').value=range.start;$('graph-end').value=range.end;loadGraph();
+      $('graph-start').value=range.start;$('graph-end').value=range.end;saveGraphSettings();loadGraph();
     }});
-    graphChart.setExpanded(graphExpanded);
   }
   graphChart.setData(graphData);
 }
@@ -671,12 +742,12 @@ async function pollSync(force=false){
   catch(error){if(state?.device){state.device.error=error.message;renderPeerDevice();}}
   finally{syncBusy=false;if(syncAgain){syncAgain=false;setTimeout(()=>pollSync(force||syncPaused),0);}else scheduleSync();}
 }
-window.flowResume=()=>{syncPaused=false;scheduleSync(0);};
+window.flowResume=()=>{syncPaused=false;if(page==='accounts')act('view').catch(()=>{});scheduleSync(0);};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){nearbyStop();clearTimeout(syncTimer);}else{syncPaused=false;scheduleSync(0);}});
 
-window.flowBack=()=>{if(graphExpanded){setGraphExpanded(false);return true;}if(flowChoices.close())return true;for(const id of ['delete-file-confirm','map-detail','picker','anchor','editor'])if($(id).open){if(id==='editor')closeEditor();else if(id==='anchor')closeAnchor();else $(id).close();return true;}if(page!==(state?.dataset?'flows':'files')){navigate('flows');return true;}return false;};
+window.flowBack=()=>{if(experimental.expanded){experimental.setExpanded(false);return true;}if(graphExpanded){setGraphExpanded(false);return true;}if(flowChoices.close())return true;for(const id of ['time-picker','delete-file-confirm','map-detail','picker','anchor','editor'])if($(id).open){if(id==='time-picker')cancelTimePicker();else if(id==='editor')closeEditor();else if(id==='anchor')cancelAnchor();else $(id).close();return true;}if(page!==(state?.dataset?'flows':'files')){navigate('flows');return true;}return false;};
 window.flowPause=()=>{nearbyStop();syncPaused=true;clearTimeout(syncTimer);experimental.pause();const saves=[];if($('editor').open)saves.push(commitField());if($('anchor').open)saves.push(saveAnchor());Promise.all(saves).then(()=>pollSync(true)).catch(()=>{});};
 window.addEventListener('resize',()=>{if(page==='graphs')graphChart?.resize();});
 const experimental=new window.FlowExperimental({api,getState:()=>state,getFlows:matchingFlows,accept,notice,dateControl:bindDateInput,pickUnits:openPicker});
-async function init(){try{accept(await api('init'));accept(await api('view',{as_of:localNow()}));if(state.dataset)navigate('flows');scheduleSync(0);}catch(e){$('dataset').textContent='Could not open';notice(e.message,true);}}
+async function init(){try{accept(await api('init'));accept(await api('view'));if(state.dataset)navigate('flows');scheduleSync(0);}catch(e){$('dataset').textContent='Could not open';notice(e.message,true);}}
 init();

@@ -1,4 +1,4 @@
-"""Shared graph dates, exact ranges, and session undo across desktop and phone."""
+"""Exact graph ranges and retained shared metadata; phone views are local."""
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -41,7 +41,7 @@ class GraphPreferenceTests(unittest.TestCase):
         return self.store.dispatch('save_graph_start', dict(current=self.store.dataset,
             pairs=pairs or self.args['pairs'], start=start))
 
-    def test_account_set_start_persists_independent_of_order_units_and_view(self):
+    def test_old_shared_start_stays_intact_but_does_not_override_phone_view(self):
         pairs = [['Battery', 'Wh'], ['Lamp', 'Wh']]
         self.save('2026-12-2 9', pairs)
         self.save('2026-12-2 8:30')
@@ -50,10 +50,10 @@ class GraphPreferenceTests(unittest.TestCase):
         self.assertIsNone(self.repo.graph_start(['Lamp']))
         for requested in ([['Battery', 'Wh']], [['Battery', 'L']]):
             graph = self.store.graph(dict(self.args, pairs=requested))
-            self.assertEqual(graph['start'], '2026-12-02 08:30:00')
+            self.assertEqual(graph['start'], '2026-12-02 09:00:01')
         self.store.open('energy')
         self.repo = self.store.repo
-        self.assertEqual(self.store.graph(self.args)['saved_start'], '2026-12-02 08:30:00')
+        self.assertIsNone(self.store.graph(self.args)['saved_start'])
         state = self.store.state()
         self.assertEqual(state['graph_starts'][graph_account_key(['battery'])], '2026-12-02 08:30:00')
         with closing(Repository(self.repo.path)) as desktop:
@@ -72,7 +72,7 @@ class GraphPreferenceTests(unittest.TestCase):
         self.assertEqual(self.repo.load_graph_starts(), before)
         self.assertEqual(self.store.graph(dict(self.args, fit=True, basis='Including Pending'))['end'],
                          '2026-12-03 09:00:00')
-        self.assertEqual(self.store.graph(self.args)['start'], '2026-12-01 00:00:00')
+        self.assertEqual(self.store.graph(self.args)['start'], '2026-12-02 09:00:01')
 
     def test_combined_flag_distinguishes_account_names_from_aggregate_labels(self):
         self.repo.save_account('Combined: Reserve', '5', '2026-12-01', 'Wh')

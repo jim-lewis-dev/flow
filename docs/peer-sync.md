@@ -133,8 +133,8 @@ The initial snapshot is limited to 56 MiB of serialized records. After joining, 
 Edits merge automatically by field. A later change to notes keeps an earlier
 change to the amount. If disconnected devices both change the amount, the
 latest actual edit wins once their changes arrive. Merely saving unchanged
-values or forwarding an edit does not make them newer. Amount and units are
-one field: flow always keeps a quantity with its unit.
+values or forwarding an edit does not make them newer. Amount and Units are
+independent: changing either field leaves the other field unchanged.
 
 A delete wins over an older edit. An actual edit made after the delete brings
 the record back, including when that edit was made offline before its device
@@ -144,3 +144,17 @@ flow uses the time recorded for each edit, with a deterministic tie-breaker,
 so keep device clocks correct. Delivery order does not change the result.
 There are no choices to review. Undo belongs to the current session and will
 not overwrite a newer change it received.
+
+## Updating existing shared files
+
+For this update, synchronize all copies, close flow on every device, then
+update the desktop applications and Android app. Keep them closed until all
+devices are updated, then reopen the synchronized copies.
+The first opening of each shared file consolidates its previous edit history
+into a compact set of current-state edits. Records, file identities, names, pairings,
+starting balances and saved map positions stay intact. No export or rejoining
+is required. New edits use independent Amount and Units fields.
+
+The original starting snapshot remains the baseline; the individual old sync
+edits are removed. Local audit history is unchanged. The cleanup is atomic and
+runs only once per file. Local files need no conversion.

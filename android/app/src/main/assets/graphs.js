@@ -121,10 +121,11 @@
     return values.length >= 2 ? values : [low, high];
   }
   class FlowGraphs {
-    constructor({container, onViewport = () => {}, onInteraction = () => {}}) {
+    constructor({container, onViewport = () => {}, onInteraction = () => {}, onExpand = () => {}}) {
       this.container = container;
       this.onViewport = onViewport;
       this.onInteraction = onInteraction;
+      this.onExpand = onExpand;
       this.wheelActive = false;
       this.interactionActive = false;
       this.cards = [];
@@ -132,13 +133,31 @@
       this.data = null;
       this.pendingData = null;
       this.expanded = false;
+      this.expandedUnit = null;
+      this.savedScroll = 0;
       this.serial = 0;
       this.wheelTimer = null;
       this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.resize()) : null;
       this.observer?.observe(container);
     }
     static colorForPair(name, units, pairs = null) { return colorForPair(name, units, pairs); }
-    setExpanded(value) { this.expanded = !!value; this.repaint(); }
+    setExpanded(value) {
+      const unit = typeof value === 'string' ? value : value ? this.cards[0]?.unit : null;
+      if (unit && !this.expanded) this.savedScroll = this.container.scrollTop;
+      const closing = this.expanded && !unit;
+      this.expanded = !!unit;
+      this.expandedUnit = unit;
+      for (const card of this.cards) {
+        card.card.hidden = !!unit && card.unit !== unit;
+        const label = unit === card.unit ? 'Exit fullscreen' : `Expand ${card.unit} graph`;
+        card.expand.setAttribute('aria-label', label);
+        card.expand.title = label;
+        card.expand.setAttribute('aria-expanded', String(unit === card.unit));
+      }
+      if (closing) this.container.scrollTop = this.savedScroll;
+      else if (unit) this.container.scrollTop = 0;
+      this.repaint();
+    }
     setData(data, {reset = true} = {}) {
       if (this.cards.some(card => card.points.size)) { this.pendingData = {data, reset}; return; }
       this.pendingData = null;
@@ -159,6 +178,8 @@
         this.container.replaceChildren(...this.cards.map(card => card.card));
       }
       this.cards.forEach(card => { card.series = groups.get(card.unit); this.legend(card); });
+      if (this.expandedUnit && !groups.has(this.expandedUnit)) this.onExpand(null);
+      this.setExpanded(this.expandedUnit);
       if (!this.cards.length) this.container.replaceChildren(html('div', 'empty', 'Choose accounts and units to graph their balances.'));
       this.repaint();
     }
@@ -168,8 +189,15 @@
       const layer = node('g'), cursor = node('line', {stroke: '#7c8f84', 'stroke-dasharray': '3 3', visibility: 'hidden'});
       svg.append(layer, cursor);
       const legend = html('div', 'legend'), readout = html('div', 'chart-readout', 'Touch for values. Pinch to zoom. Drag to pan.');
-      card.append(svg, legend, readout);
-      const result = {card, svg, layer, cursor, legend, readout, unit, series, points: new Map(), gesture: null, moved: false, clip: 'balance-clip-' + (++this.serial)};
+      const expand = html('button', 'graph-fullscreen');
+      expand.setAttribute('type', 'button');
+      const icon = node('svg', {class: 'ui-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'});
+      icon.append(node('path', {class: 'graph-expand-icon', d: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5'}),
+        node('path', {class: 'graph-collapse-icon', d: 'M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5'}));
+      expand.append(icon);
+      expand.onclick = () => this.onExpand(this.expandedUnit === unit ? null : unit);
+      card.append(svg, legend, readout, expand);
+      const result = {card, svg, layer, cursor, legend, readout, expand, unit, series, points: new Map(), gesture: null, moved: false, clip: 'balance-clip-' + (++this.serial)};
       this.observer?.observe(svg);
       this.events(result);
       return result;
@@ -184,11 +212,11 @@
       }));
     }
     resize() {
-      if (this.viewport && this.data) this.cards.forEach(card => this.paint(card, true));
+      if (this.viewport && this.data) this.cards.filter(card => !card.card.hidden).forEach(card => this.paint(card, true));
     }
     repaint() {
       if (!this.viewport || !this.data) return;
-      this.cards.forEach(card => this.paint(card));
+      this.cards.filter(card => !card.card.hidden).forEach(card => this.paint(card));
     }
     paint(card, preserveInspection = false) {
       const inspecting = preserveInspection && card.cursor.getAttribute('visibility') === 'visible';
@@ -283,7 +311,7 @@
       if (!points.length || !card.scale) { card.gesture = null; return; }
       const mid = points.length > 1 ? {x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2} : points[0];
       card.gesture = {viewport: {...this.viewport}, mid, distance: points.length > 1 ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y) : 0,
-        rect: card.svg.getBoundingClientRect(), scale: {...card.scale}};
+        rect: card.svg.getBoundingClientRect(), scale: {...card.scale}, scrollTop: this.container.scrollTop, mode: null};
     }
     changeViewport(low, high) {
       const span = high - low;
@@ -301,12 +329,13 @@
     finish(card, event, canceled = false) {
       if (!card.points.has(event.pointerId)) return;
       const didMove = card.moved;
-      if (!didMove && !canceled) this.inspect(card, event.clientX);
+      if (!didMove && !card.scrolled && !canceled) this.inspect(card, event.clientX);
       card.points.delete(event.pointerId);
       if (card.svg.hasPointerCapture?.(event.pointerId)) card.svg.releasePointerCapture?.(event.pointerId);
       this.baseline(card);
       if (card.points.size) return;
       card.moved = false;
+      card.scrolled = false;
       // Fresh graph requests follow gesture completion; a stale background
       // response must not replace the just-chosen viewport.
       if (this.pendingData) {
@@ -324,7 +353,7 @@
         svg.setPointerCapture?.(event.pointerId);
         card.points.set(event.pointerId, {x: event.clientX, y: event.clientY});
         if (card.points.size === 1) this.interaction();
-        if (card.points.size === 1) { card.moved = false; this.inspect(card, event.clientX); }
+        if (card.points.size === 1) { card.moved = false; card.scrolled = false; this.inspect(card, event.clientX); }
         else card.moved = true;
         this.baseline(card);
       };
@@ -336,6 +365,16 @@
         if (!initial) return;
         const mid = points.length > 1 ? {x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2} : points[0];
         if (!card.moved && Math.hypot(mid.x - initial.mid.x, mid.y - initial.mid.y) < 6) return;
+        // With several charts, a vertical one-finger swipe reaches the next
+        // unit. Horizontal dragging and two-finger pinching keep their meaning.
+        if (points.length === 1 && this.cards.length > 1 && !this.expanded) {
+          if (!initial.mode) initial.mode = Math.abs(mid.y - initial.mid.y) > Math.abs(mid.x - initial.mid.x) * 1.25 ? 'scroll' : 'pan';
+          if (initial.mode === 'scroll') {
+            card.scrolled = true;
+            this.container.scrollTop = initial.scrollTop - (mid.y - initial.mid.y);
+            return;
+          }
+        }
         card.moved = true;
         const oldSpan = initial.viewport.high - initial.viewport.low;
         const distance = points.length > 1 ? Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y) : 0;

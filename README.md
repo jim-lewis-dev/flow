@@ -75,7 +75,7 @@ The desktop ledger's **Date/Time** column shows saved timestamps in full, includ
 
 - **Find:** search or combine account, unit, status, category, tag, and date filters.
 - **Inspect:** Ctrl-click or Shift-click selects rows; hover for account, category, and unit totals. **JSON record** shows the selected flow, or an array containing every selected flow.
-- **Reuse:** Ctrl+C / Ctrl+V duplicate selected flows with new IDs.
+- **Reuse:** Ctrl+C / Ctrl+V duplicate selected flows with new IDs and the same dates and values.
 - **Correct:** Delete removes selected flows. Ctrl+Z / Ctrl+Y undo and redo during the session.
 
 Amount and starting-balance fields accept arithmetic such as `(10 - 2) * 3`. Press Enter or leave the field to calculate.
@@ -84,9 +84,11 @@ Caret powers work in the same fields: `2^3` gives `8`, `2^-3` gives `0.125`, and
 
 ## Balances and forecasts
 
-Set a starting balance and date for each account/unit pair in **Accounts**. Enter `0` for a known zero; leave unknown balances blank. **As of** sets the date/time for calculated balances.
+Set a starting balance and date for each account/unit pair in **Accounts**. Enter `0` for a known zero; leave unknown balances blank. **As of** follows the current time when balances refresh. Enter a timestamp to hold it for this session; clear it to resume the clock.
 
 **Graphs** compares selected account/unit pairs or combines balances within a unit. Plots update automatically. Hover for exact values, scroll to zoom, and use the toolbar to pan or reset.
+
+Each device remembers its last selection and the displayed date range, balance basis, and combined setting for each set of account/unit pairs. Panning and zooming update the remembered dates. **Present** keeps the ending time live; an explicit ending time stays fixed. Fit changes the current view, not a persistent mode.
 
 | Balance basis | Included flows |
 | --- | --- |
@@ -114,7 +116,7 @@ Drag the background or scroll to pan, Ctrl-scroll to zoom, and double-click empt
 
 In the camp map, Wh follows energy from Sun through Battery and the equipment to Heat. L follows Fresh tank through Drinking, Cooking, and Washing, with wash water collected in Waste tank. Select both units to watch energy and water together. Cooking carries both resources, with separate balances for each.
 
-The start/end buttons jump across the simulation; the speed slider runs from 0 to 5. Ledger filters let you isolate one route or category before playing it. Moving nodes changes the layout, not the transfers.
+The start/end buttons jump across the simulation; the continuous speed slider runs from -10 to 10. Negative speeds play backward, zero pauses, and positive speeds play forward. Each device remembers its last unit selection and each unit set's dates, balance basis, speed, camera, and playback position; reopening starts paused. Saved account arrangements still travel with the shared file.
 
 ## Example: three days off grid
 

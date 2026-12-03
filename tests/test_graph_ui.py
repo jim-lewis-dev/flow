@@ -252,7 +252,7 @@ class GraphUiTests(IsolatedGuiTestCase):
         for variable, picker, raw, finished in (
                 (self.app.chart_start, self.app.chart_start_picker, "2026-10-1", "2026-10-01"),
                 (self.app.chart_end, self.app.chart_end_picker, "2026-10-3", "2026-10-03")):
-            with self.subTest(formatting_only_blur=raw):
+            with self.subTest(pan_updates_dates_before_blur=raw):
                 entry = picker.entry
                 entry.focus_force()
                 self.pump()
@@ -268,6 +268,9 @@ class GraphUiTests(IsolatedGuiTestCase):
                 axes.set_ylim(980, 990)
                 self.pump()
                 limits = axes.get_xlim(), axes.get_ylim()
+                from matplotlib.dates import num2date
+                boundary = limits[0][0 if variable is self.app.chart_start else 1]
+                finished = num2date(boundary).strftime("%Y-%m-%d %H:%M:%S")
                 self.app.chart_basis_widget.focus_force()
                 self.pump()
                 self.assertEqual(variable.get(), finished)
@@ -328,6 +331,9 @@ class GraphUiTests(IsolatedGuiTestCase):
                 axes.set_xlim(low + (high - low) / 4, high - (high - low) / 4)
                 axes.set_ylim(980, 990)
                 limits = axes.get_xlim(), axes.get_ylim()
+                from matplotlib.dates import num2date
+                boundary = limits[0][0 if variable is self.app.chart_start else 1]
+                finished = num2date(boundary).strftime("%Y-%m-%d %H:%M:%S")
                 self.app.chart_basis_widget.focus_force()
                 self.pump()
                 self.assertIs(self.app.chart_axes["USD"], axes)

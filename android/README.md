@@ -110,7 +110,7 @@ Shared files exchange edits while flow is open on reachable, paired devices.
 Two paired phones can exchange edits without a desktop. Keeping multiple files
 shared works even when a different file is open. Edits made offline remain
 in each phone file. Reopen both apps after reconnecting. Edits merge by field,
-with the latest actual edit winning. Amount and units stay together. A delete
+with the latest actual edit winning. Amount and units update independently. A delete
 wins over older edits; a later actual edit brings the record back. Keep device
 clocks correct. Keep every device current; devices stay paired after updates.
 
@@ -139,7 +139,7 @@ for firewall ports and offline behavior.
 - **Flows:** search and combine From, To, Units, Status, Categories, and Tags
   filters. Tap a record to edit it. Valid edits save when you leave a field.
   Clear Flow and Add Flow appear only when creating a new record.
-- **Add Flow:** fill in Date, From, To, Amount, and Units; the hint tracks what
+- **Add Flow:** fill in Date/Time, From, To, Amount, and Units; the hint tracks what
   is missing. Amounts accept `+`, `-`, `*`, `/`, parentheses, powers such as `2^3`, and an
   optional leading `=`. Zero,
   negative quantities, and matching endpoints work as on desktop.
@@ -151,26 +151,30 @@ for firewall ports and offline behavior.
   month/day default to 1; missing minutes/seconds default to 00. For example,
   `2026-11 9` becomes `2026-11-01 09:00:00`. Leading zeros are optional.
   Formatting happens when you leave or commit the field. Date-only entries
-  remain date-only; choosing a calendar day preserves an entered time.
+  remain date-only. The calendar first selects a date, then offers 24-hour
+  hour, minute, and second fields. Set applies the complete choice; Cancel
+  leaves the original value unchanged.
 - **Clear Flow:** reset the form; disabled when it is already clear. Add Flow
   becomes available when the required fields are filled. An unadded draft survives closing the form
   and switching tabs during the session.
 - **Duplicate / Delete:** available inside an existing record. Duplication
-  preserves every field, including date, and assigns a fresh flow ID. The
+  assigns a fresh flow ID and the current date/time, retaining all other fields. The
   footer confirms "Duplicate created."; subsequent edits affect the copy.
 - **Undo / Redo:** the two arrows at the top reverse saved record and starting
   balance changes, plus account moves in Experimental, during the running session.
   Filters and drafts are not in
   the phone's undo stack yet.
 - **Accounts:** each account/unit pair has its own balance. Tap to edit the
-  starting date and balance; blank means unknown. Set **As of** to include
-  future pending or planned records.
+  starting date and balance; blank means unknown. **As of** follows the current
+  time as balances refresh. Enter a timestamp to pin it for this session, or
+  clear it to resume the clock. A future timestamp includes eligible future flows.
 - **Graphs:** select accounts and units; names and line colors appear above
-  the plots. Different units have separate plots. **Show combined balances
+  the plots. Different units have separate, full-height plots; scroll to see
+  each one. **Show combined balances
   per unit** adds totals alongside the individual lines. Tap for exact values,
   drag to pan, or pinch to zoom. Compact controls leave the remaining screen
   for the graph. The fullscreen icon inside the graph opens an expanded view
-  that also works in landscape; tap it again or use Back to return. Tick
+  of that unit that also works in landscape; tap it again or use Back to return. Tick
   labels adapt to the visible date/time range and graph size.
 - **Files:** create, open, switch, save a file in another location, or join a
   synchronized file. Delete removes only a local phone file.
@@ -183,17 +187,17 @@ stay exact decimal strings across the phone interface; only graph coordinates
 use floating point.
 
 Graph ranges accept dates and times through seconds. The end defaults to
-**Present**. Each selected set of accounts remembers its starting date in the
-database, regardless of selection order or units. This preference travels with
-the file and syncs between updated devices; the last account/unit selection
-stays on this phone. A new file starts with no accounts selected.
+**Present**. This phone remembers the last selection for each file, and each
+unordered set of account/unit pairs has its own start/end, balance basis, and
+combined setting. Panning and zooming save the dates they display. These view
+preferences stay on this device. A new file starts with no accounts selected.
 
 **Fit** shows the available flow dates with space above and below the balances.
 Starting balances still determine the values, but older starting-balance dates
 do not extend the view when flows are available. Fit changes the current view
-and date fields; it does not overwrite the remembered start. Editing **From**
-saves a new start for that account set. Keep paired desktop and phone versions
-current so they can exchange this preference.
+and date fields; those explicit values define the remembered view. Fit itself
+is not a saved mode. Selecting an account without a starting balance opens its
+balance editor, so you can supply the amount and starting date immediately.
 
 ## Experimental
 
@@ -206,11 +210,13 @@ within the same unit; account details show balances and totals separately
 for each resource.
 
 - Play or pause; step one timestamp forward or back; jump to the start or end.
-- Set speed from 0 to 5. Zero pauses playback.
+- Set speed continuously from -10 to 10: backward, paused at zero, or forward.
 - Drag an account to move it. Drag empty space to pan; pinch to zoom; tap **Fit**
   to bring the map back into view.
 - Tap an account for incoming and outgoing totals and its balance at that time.
   Tap a moving flow for its record details.
+- The map's fullscreen icon keeps the map, playback controls, speed and Fit
+  visible in portrait or landscape. Back returns to the regular screen.
 
 Each selected unit set remembers its own account positions in the database,
 regardless of selection order. New combinations start with your existing
@@ -219,6 +225,10 @@ Pan and zoom beyond the original canvas; **Fit** brings all accounts back into v
 Moving nodes changes the layout, not the flows. Canceled records are excluded; negative
 quantities travel in the reverse direction. Selected units share one timeline;
 their quantities are never added together.
+
+The last unit selection and each unit set's dates, balance basis, speed, camera,
+and playback position are remembered on this phone for each file. Reopening
+starts paused. Amount and unit labels stay just above the moving dots.
 
 ## What is in this preview
 

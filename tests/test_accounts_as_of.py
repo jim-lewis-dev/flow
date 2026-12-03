@@ -96,7 +96,7 @@ class AccountAsOfTests(IsolatedGuiTestCase):
         self.assertEqual(self.balances("Checking"), ("975.00", "775.00"))
         self.assertEqual(self.balances("Amex"), ("-475.00", "-275.00"))
 
-    def test_now_and_blank_resolve_to_visible_selected_instant_on_enter(self):
+    def test_now_and_blank_resume_live_time_without_pinning_the_display(self):
         entry = self.app.account_as_of_picker.entry
         for value in ("Now", ""):
             with self.subTest(value=value):
@@ -112,8 +112,8 @@ class AccountAsOfTests(IsolatedGuiTestCase):
                 self.clock.return_value = "2026-10-29 00:00:00"
                 self.app.refresh_accounts()
                 self.pump()
-                self.assertEqual(self.balances("Checking"), ("1,000.00", "1,000.00"))
-                self.assertEqual(self.app.account_as_of.get(), "2026-10-13 13:02:28")
+                self.assertEqual(self.balances("Checking"), ("975.00", "775.00"))
+                self.assertEqual(self.app.account_as_of.get(), "2026-10-29 00:00:00")
 
     def test_blank_resolves_on_focus_out_and_undo_restores_prior_concrete_time(self):
         self.as_of("2026-10-28 15:04:05")
@@ -192,6 +192,21 @@ class AccountAsOfTests(IsolatedGuiTestCase):
         self.assertEqual(self.app.account_as_of.get(), "2026-10-28 15:04:05")
         self.assertEqual(self.balances("Checking"), ("975.00", "775.00"))
         self.assertIsNone(picker.popup)
+
+    def test_live_accounts_refresh_when_reentered_but_explicit_date_stays_fixed(self):
+        self.app.show_view("flows")
+        self.clock.return_value = "2026-10-29 12:34:56"
+        self.app.show_view("accounts")
+        self.pump()
+        self.assertEqual(self.app.account_as_of.get(), "2026-10-29 12:34:56")
+        self.assertEqual(self.balances("Checking"), ("975.00", "775.00"))
+        self.as_of("2026-10-03 12:00:00")
+        self.app.show_view("flows")
+        self.clock.return_value = "2026-11-01 12:34:56"
+        self.app.show_view("accounts")
+        self.pump()
+        self.assertEqual(self.app.account_as_of.get(), "2026-10-03 12:00:00")
+        self.assertEqual(self.balances("Checking"), ("1,000.00", "1,000.00"))
 
 
 if __name__ == "__main__":

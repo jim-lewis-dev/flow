@@ -83,6 +83,23 @@ final class DocumentFiles {
         return saved == null ? JSONObject.NULL : new JSONArray(saved);
     }
 
+    private JSONObject viewPreferences(JSONObject args) throws Exception {
+        if (current.isEmpty() || !current.equals(args.optString("current")))
+            throw new IOException("The active file changed. Reopen the view.");
+        String section = args.getString("section");
+        if (!"graphs".equals(section) && !"experimental".equals(section))
+            throw new IOException("Choose a view to remember.");
+        String key = "view:" + section + ":" + selectionKey(current) + ":" + args.getString("key");
+        if (args.has("value")) {
+            JSONObject value = args.getJSONObject("value");
+            if (!prefs.edit().putString(key, value.toString()).commit())
+                throw new IOException("Could not remember the view. Free some phone storage and try again.");
+        }
+        String saved = prefs.getString(key, null);
+        return new JSONObject().put("ok", true).put("result", new JSONObject().put("value",
+            saved == null ? JSONObject.NULL : new JSONObject(saved)));
+    }
+
     private JSONObject graphSelection(JSONObject args) throws Exception {
         if (current.isEmpty() || !current.equals(args.optString("current")))
             throw new IOException("The active file changed. Open Graphs again.");
@@ -107,6 +124,7 @@ final class DocumentFiles {
         if (!ready) initialize();
         if ("init".equals(action)) return decorate(state());
         if ("graph_selection".equals(action)) return graphSelection(args);
+        if ("view_preferences".equals(action)) return viewPreferences(args);
         if ("retry_save".equals(action)) {
             flush();
             return decorate(state());
@@ -115,7 +133,12 @@ final class DocumentFiles {
         if ("delete_dataset".equals(action)) {
             JSONObject response = engine.call(action, args);
             if (response.getBoolean("ok")) {
-                prefs.edit().remove(selectionKey(args.getString("name"))).commit();
+                String selection = selectionKey(args.getString("name"));
+                SharedPreferences.Editor edit = prefs.edit().remove(selection);
+                for (String key : prefs.getAll().keySet())
+                    if (key.startsWith("view:graphs:" + selection + ":") ||
+                        key.startsWith("view:experimental:" + selection + ":")) edit.remove(key);
+                edit.commit();
                 String next = response.getJSONObject("result").getJSONObject("state").getString("dataset");
                 if (!next.equals(current)) warning = "";
                 selected(next);
