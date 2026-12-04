@@ -30,6 +30,47 @@ def checked_file(path):
     return path
 
 
+def delete_local_file(path, identity):
+    """Delete one closed, unshared file without opening a repository or migrating it."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("That local file is no longer available.")
+    catalog = default_config_dir() / "devices.sqlite3"
+    if catalog.is_file():
+        with closing(sqlite3.connect(catalog.as_uri() + "?mode=ro", uri=True, timeout=.15)) as conn:
+            registered = (conn.execute("SELECT path FROM files").fetchall()
+                          if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'").fetchone()
+                          else [])
+        if any(Path(saved).resolve() == path for saved, in registered):
+            raise ValueError("Stop sharing this file before deleting its local copy.")
+    # A write transaction must finish before deletion. The confirmation also
+    # asks the user to close other windows: idle SQLite connections hold no lock.
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=.15)) as conn:
+        try:
+            conn.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError as exc:
+            raise ValueError("This file is busy. Close other flow windows using it and try again.") from exc
+        Repository._validate_database(conn)
+        current = path.stat()
+        if (current.st_dev, current.st_ino) != identity:
+            raise ValueError("This file changed while you were choosing. Select it again.")
+        path.unlink()
+    for suffix in ("-wal", "-shm", "-journal"):
+        try:
+            path.with_name(path.name + suffix).unlink(missing_ok=True)
+        except OSError:
+            pass
+    if catalog.is_file():
+        try:
+            with closing(sqlite3.connect(catalog, timeout=2)) as conn:
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='view_preferences'").fetchone():
+                    conn.execute("DELETE FROM view_preferences WHERE file=?", (str(path),))
+                    conn.commit()
+        except sqlite3.Error:
+            return "File deleted, but its display preferences could not be cleared."
+    return "File deleted from this computer."
+
+
 @dataclass(frozen=True)
 class FileChoice:
     name: str
@@ -134,18 +175,20 @@ class FilePicker(tk.Tk):
         table.grid(row=1, sticky="nsew")
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
-        self.tree = ttk.Treeview(table, columns=("name", "kind", "location"),
+        self.tree = ttk.Treeview(table, columns=("name", "kind", "location", "delete"),
                                  show="headings", selectmode="browse", height=8)
         for column, label, size in (("name", "Name", 330), ("kind", "Type", 100),
-                                    ("location", "Location", 190)):
+                                    ("location", "Location", 190), ("delete", "", 75)):
             self.tree.heading(column, text=label)
-            self.tree.column(column, width=size, minwidth=75, stretch=column != "kind")
+            self.tree.column(column, width=size, minwidth=75, stretch=column not in ("kind", "delete"),
+                             anchor="center" if column == "delete" else "w")
         self.tree.grid(row=0, column=0, sticky="nsew")
         scroll = ttk.Scrollbar(table, command=self.tree.yview)
         scroll.grid(row=0, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.bind("<ButtonRelease-1>", self._click)
         self.tree.bind("<Return>", lambda event: self.open_selected())
+        self.tree.bind("<Delete>", self.delete_selected)
         self.tree.bind("<<TreeviewSelect>>", lambda event: self._selection())
         self.detail = tk.StringVar(self)
         ttk.Label(content, textvariable=self.detail, style="Muted.TLabel",
@@ -178,7 +221,8 @@ class FilePicker(tk.Tk):
             self.tree.delete(*self.tree.get_children())
             for key, choice in rows.items():
                 self.tree.insert("", "end", iid=key,
-                                 values=(choice.name, choice.kind, choice.location))
+                                 values=(choice.name, choice.kind, choice.location,
+                                         "Delete" if choice.path is not None else ""))
             self._rows = rows
             if selected and selected[0] in rows:
                 self.tree.selection_set(selected[0])
@@ -203,7 +247,63 @@ class FilePicker(tk.Tk):
 
     def _click(self, event):
         if self.tree.identify_region(event.x, event.y) == "cell":
-            self.open_selected()
+            if self.tree.identify_column(event.x) == "#4":
+                self.delete_selected()
+            else:
+                self.open_selected()
+
+    def _confirm_delete(self, choice):
+        result = False
+        dialog = tk.Toplevel(self)
+        dialog.title("Delete local file?")
+        dialog.configure(background=BG)
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        body = ttk.Frame(dialog, padding=20)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=f"Delete {choice.name} from this computer?", font=(FONT, 12, "bold"),
+                  wraplength=420).pack(anchor="w")
+        ttk.Label(body, text="Close any other flow window using this file.\n"
+                  "Other devices keep their copies. This cannot be undone.",
+                  wraplength=420, justify="left").pack(anchor="w", pady=(12, 18))
+        buttons = ttk.Frame(body)
+        buttons.pack(fill="x")
+        def accept():
+            nonlocal result
+            result = True
+            dialog.destroy()
+        cancel = ttk.Button(buttons, text="Cancel", command=dialog.destroy)
+        cancel.pack(side="left")
+        ttk.Button(buttons, text="Delete", command=accept).pack(side="right")
+        dialog.bind("<Escape>", lambda event: dialog.destroy())
+        dialog.update_idletasks()
+        dialog.geometry(f"+{self.winfo_rootx() + (self.winfo_width() - dialog.winfo_reqwidth()) // 2}"
+                        f"+{self.winfo_rooty() + (self.winfo_height() - dialog.winfo_reqheight()) // 2}")
+        dialog.grab_set()
+        cancel.focus_set()
+        self.wait_window(dialog)
+        return result
+
+    def delete_selected(self, event=None):
+        choice = self._rows.get(next(iter(self.tree.selection()), ""))
+        if choice is None or choice.path is None or self.busy:
+            return "break"
+        self.peer.error = ""
+        try:
+            if choice.dataset:
+                raise ValueError("Stop sharing this file before deleting its local copy.")
+            info = choice.path.stat()
+            identity = (info.st_dev, info.st_ino)
+            if not self._confirm_delete(choice):
+                return "break"
+            message = delete_local_file(choice.path, identity)
+            self._local = known_files()
+            self._render_files()
+            self.peer.notice.set(message)
+            self.message.set(self.peer.notice.get())
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            self._error(exc)
+        return "break"
 
     def open_selected(self):
         choice = self._rows.get(next(iter(self.tree.selection()), ""))

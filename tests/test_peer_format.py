@@ -70,6 +70,7 @@ class PeerFormatTests(unittest.TestCase):
             event, = store.missing(repo, [])
             del event['stamp']
         with closing(sqlite3.connect(path)) as raw, raw:
+            raw.execute("UPDATE sync_meta SET value=? WHERE key='peer_protocol'", (_json(seed_protocol),))
             for table, value in [('peer_seed', original), ('peer_events', event)]:
                 name = 'peer_immutable_' + table + '_update'
                 sql = raw.execute('SELECT sql FROM sqlite_master WHERE name=?', (name,)).fetchone()[0]
